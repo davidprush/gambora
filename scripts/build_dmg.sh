@@ -11,7 +11,7 @@ cd "$ROOT"
 BUILD="$(git rev-list --count HEAD)"
 
 # Source paths compiled into messages must not name the machine that built them.
-FLAGS=(-Xcc "-ffile-prefix-map=$ROOT=." -Xcxx "-ffile-prefix-map=$ROOT=." -Xswiftc -file-prefix-map -Xswiftc "$ROOT=.")
+FLAGS=(-Xcc "-ffile-prefix-map=$ROOT=." -Xcxx "-ffile-prefix-map=$ROOT=.")
 swift build -c release -j 4 --product GamboraApp "${FLAGS[@]}"
 BIN="$(swift build -c release --show-bin-path "${FLAGS[@]}")"
 
