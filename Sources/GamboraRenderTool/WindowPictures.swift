@@ -93,7 +93,9 @@ enum WindowPictures {
             try window(RootView(model: play), "window-play-minimum-\(suffix)", theme, size: CGSize(width: 1100, height: 720))
 
             let promotion = try model(theme)
-            promotion.stage(game: Game(start: Position(fen: "3n2k1/2P2ppp/8/8/8/8/5PPP/6K1 w - - 0 1")!), selection: Squares.parse("c7"), evaluation: (640, 14, nil))
+            let race = Game(start: Position(fen: "3n2k1/2P2ppp/8/8/8/8/5PPP/6K1 w - - 0 1")!)
+            let raced = engine.analyse(race.position, nodes: 400_000)!
+            promotion.stage(game: race, selection: Squares.parse("c7"), evaluation: (raced.score, raced.depth, raced.mateIn))
             var hit = OrbitCamera.Hit()
             hit.board = Squares.parse("c8")
             promotion.click(hit)
@@ -102,7 +104,7 @@ enum WindowPictures {
             let ended = try model(theme)
             var mate = Game()
             for san in ["e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6"] { mate.play(san: san) }
-            ended.stage(game: mate, evaluation: (0, 12, 1))
+            ended.stage(game: mate)
             ended.play(ended.game.position.move(san: "Qxf7#")!)
             try window(RootView(model: ended), "window-result-\(suffix)", theme)
 

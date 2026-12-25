@@ -127,6 +127,7 @@ public final class AppModel: ObservableObject {
     }
 
     var evaluationText: String {
+        if let outcome = game.outcome { return outcome.winner == .white ? "1–0" : outcome.winner == .black ? "0–1" : "½–½" }
         if let mate = evaluation.mate { return "M\(abs(mate))" }
         return String(format: "%+.1f", Double(evaluation.score) / 100)
     }

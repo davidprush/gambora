@@ -293,6 +293,8 @@ struct SidePanel: View {
                     PieceTile(piece: Piece(side, kind), set: settings.values.pieces, size: 26)
                 }
             }
+            // Black pieces need a lighter plate to show against the dark card.
+            .background { if palette.isDark, side == .black, !kinds.isEmpty { Capsule().fill(Color(hex: 0x6F7F9B)).padding(.horizontal, -3) } }
             if kinds.isEmpty { Text("None").font(.system(size: 12)).foregroundStyle(palette.muted) }
             Spacer(minLength: 0)
         }

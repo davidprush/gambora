@@ -1,0 +1,20 @@
+Gambora
+Copyright (c) 2026 David P. Rush. MIT License, see LICENSE.
+
+Gambora links the packages below. Their full license texts are in LICENSES/ and
+inside the app at Gambora.app/Contents/Resources/LICENSES.
+
+mlx-swift 0.33.1        MIT          Copyright (c) 2023 ml-explore
+  and the code it vendors:
+  MLX                   MIT          Copyright (c) 2023 Apple Inc.
+  mlx-c                 MIT          Copyright (c) 2023 ml-explore
+  {fmt}                 MIT          Copyright (c) 2012 - present, Victor Zverovich and {fmt} contributors
+  JSON for Modern C++   MIT          Copyright (c) 2013-2022 Niels Lohmann
+  metal-cpp             Apache-2.0   Apple Inc.
+swift-numerics 1.1.1    Apache-2.0 with Runtime Library Exception
+                                     Apple Inc. and the Swift project authors
+
+The evaluation uses the published PeSTO piece-square values by Ronald Friederich.
+
+The piece shapes, board materials, sounds, icon and sample games were made for
+Gambora. The sample games are engine self-play, and every player name is invented.

@@ -80,7 +80,8 @@ public final class ReplayModel: ObservableObject {
     /// Text such as "24. Qxh7+ !" for the move being shown.
     var status: String {
         guard timeline.count > 0 else { return "No game open" }
-        return timeline.ply == 0 ? "Replay · Start" : "Replay · Move \((timeline.ply + 1) / 2) of \((timeline.count + 1) / 2)"
+        guard let current = timeline.currentMoveIndex else { return "Replay · Start" }
+        return "Replay · Move \(current / 2 + 1) of \((timeline.count + 1) / 2)"
     }
 
     public var caption: String? {
