@@ -41,6 +41,8 @@ public final class LANSession {
     private var connection: NWConnection?
     private var candidates: [NWEndpoint] = []
     private var joinedEndpoint: NWEndpoint?
+    private var attempting: NWEndpoint?
+    private let resolver = ServiceResolver()
     private var key = Data()
     private var generation = 0
     private var lostAt: Date?
@@ -185,11 +187,35 @@ public final class LANSession {
 
     private func tryNext() {
         guard state == .joining, connection == nil, !candidates.isEmpty else { return }
-        open(candidates.removeFirst())
+        let next = candidates.removeFirst()
+        // One silent host must not use up the whole join time.
+        let attempt = generation, share = candidates.isEmpty ? joinTimeout : 2.5
+        after(share) { session in
+            guard session.generation == attempt, session.state == .joining, session.attempting == next else { return }
+            session.connection?.cancel()
+            session.connection = nil
+            session.tryNext()
+        }
+        open(next)
     }
 
+    /// Resolves the service again on every attempt, so a host that came back on another port is still found.
     private func open(_ endpoint: NWEndpoint) {
-        let attempt = NWConnection(to: endpoint, using: LANSession.parameters(key: key))
+        attempting = endpoint
+        let attempt = generation
+        resolver.resolve(endpoint) { [weak self] target in
+            guard let self, self.generation == attempt, self.connection == nil, self.attempting == endpoint else { return }
+            self.connect(to: target, service: endpoint)
+        }
+        if state == .reconnecting {
+            after(4) { session in
+                if session.generation == attempt, session.state == .reconnecting, session.connection == nil { session.scheduleReconnect() }
+            }
+        }
+    }
+
+    private func connect(to target: NWEndpoint, service endpoint: NWEndpoint) {
+        let attempt = NWConnection(to: target, using: LANSession.parameters(key: key))
         connection = attempt
         attempt.stateUpdateHandler = { [weak self, weak attempt] newState in
             MainActor.assumeIsolated {
@@ -362,6 +388,8 @@ public final class LANSession {
         connection = nil
         old?.cancel()
         candidates = []
+        resolver.cancel()
+        attempting = nil
         joinedEndpoint = nil
         latency = nil
         lostAt = nil

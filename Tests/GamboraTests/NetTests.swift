@@ -153,7 +153,7 @@ final class MatchEngineTests: XCTestCase {
 
 @MainActor
 final class LANSessionTests: XCTestCase {
-    private func wait(_ seconds: Double = 8, _ what: String, file: StaticString = #filePath, line: UInt = #line, until done: () -> Bool) async {
+    private func eventually(_ what: String, within seconds: Double = 8, file: StaticString = #filePath, line: UInt = #line, until done: () -> Bool) async {
         let end = Date().addingTimeInterval(seconds)
         while !done(), Date() < end { try? await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertTrue(done(), what, file: file, line: line)
@@ -162,10 +162,10 @@ final class LANSessionTests: XCTestCase {
     private func connect(side: Side = .white) async -> (LANSession, LANSession) {
         let host = LANSession(), guest = LANSession()
         host.host(code: MatchCode("GMB-4829")!, name: "Rowan", side: side, advertise: false)
-        await wait("listener ready") { host.port != nil }
+        await eventually("listener ready") { host.port != nil }
         guest.join(code: MatchCode("GMB-4829")!, name: "Mira",
                    endpoint: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: host.port ?? 1)!))
-        await wait("both connected") { host.state == .connected && guest.state == .connected }
+        await eventually("both connected") { host.state == .connected && guest.state == .connected }
         return (host, guest)
     }
 
@@ -173,30 +173,30 @@ final class LANSessionTests: XCTestCase {
         let (host, guest) = await connect(side: .black)
         XCTAssertEqual(guest.engine?.localSide, .white)
         XCTAssertTrue(guest.play(guest.engine!.game.position.move(uci: "d2d4")!))
-        await wait("move reaches host") { host.engine?.game.moves.count == 1 }
+        await eventually("move reaches host") { host.engine?.game.moves.count == 1 }
         XCTAssertTrue(host.play(host.engine!.game.position.move(uci: "g8f6")!))
-        await wait("reply reaches guest") { guest.engine?.game.moves.count == 2 }
+        await eventually("reply reaches guest") { guest.engine?.game.moves.count == 2 }
         XCTAssertEqual(host.engine?.game, guest.engine?.game)
 
         XCTAssertTrue(guest.requestUndo())
-        await wait("undo request arrives") { host.engine?.pendingUndo != nil }
+        await eventually("undo request arrives") { host.engine?.pendingUndo != nil }
         XCTAssertTrue(host.answerUndo(accept: true))
-        await wait("undo applied on both") { guest.engine?.game.moves.isEmpty == true }
+        await eventually("undo applied on both") { guest.engine?.game.moves.isEmpty == true }
         XCTAssertEqual(host.engine?.game, guest.engine?.game)
-        await wait("latency measured") { host.latency != nil && guest.latency != nil }
+        await eventually("latency measured") { host.latency != nil && guest.latency != nil }
         host.leave()
-        await wait("guest sees the host leave") { guest.state != .connected }
+        await eventually("guest sees the host leave") { guest.state != .connected }
         guest.leave()
     }
 
     func testReconnectAfterDrop() async {
         let (host, guest) = await connect()
         XCTAssertTrue(host.play(host.engine!.game.position.move(uci: "e2e4")!))
-        await wait("move arrives") { guest.engine?.game.moves.count == 1 }
+        await eventually("move arrives") { guest.engine?.game.moves.count == 1 }
         guest.simulateDrop()
         XCTAssertEqual(guest.state, .reconnecting)
         XCTAssertTrue(guest.play(guest.engine!.game.position.move(uci: "e7e5")!), "play continues while offline")
-        await wait("both are back and equal") {
+        await eventually("both are back and equal") {
             host.state == .connected && guest.state == .connected && host.engine?.game.moves.count == 2 && host.engine?.game == guest.engine?.game
         }
         host.leave()
@@ -206,11 +206,11 @@ final class LANSessionTests: XCTestCase {
     func testWrongCodeCannotJoin() async {
         let host = LANSession(), guest = LANSession()
         host.host(code: MatchCode("GMB-4829")!, name: "Rowan", side: .white, advertise: false)
-        await wait("listener ready") { host.port != nil }
+        await eventually("listener ready") { host.port != nil }
         guest.joinTimeout = 2
         guest.join(code: MatchCode("GMB-4828")!, name: "Mira",
                    endpoint: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: host.port ?? 1)!))
-        await wait("join fails") { if case .failed = guest.state { return true } else { return false } }
+        await eventually("join fails") { if case .failed = guest.state { return true } else { return false } }
         XCTAssertEqual(host.state, .hosting)
         XCTAssertNil(guest.engine)
         host.leave()
@@ -221,11 +221,11 @@ final class LANSessionTests: XCTestCase {
         let host = LANSession(), guest = LANSession()
         host.host(code: MatchCode("GMB-7K3P")!, name: name, side: .white)
         guest.startBrowsing()
-        await wait(10, "service is discovered") { guest.nearby.contains { $0.name == name } }
+        await eventually("service is discovered", within: 10) { guest.nearby.contains { $0.name == name } }
         XCTAssertEqual(guest.nearby.first { $0.name == name }?.guestSide, .black)
         guest.joinTimeout = 10
         guest.join(code: MatchCode("GMB-7K3P")!, name: "Mira")
-        await wait(12, "joined through Bonjour") { host.state == .connected && guest.state == .connected }
+        await eventually("joined through Bonjour", within: 12) { host.state == .connected && guest.state == .connected }
         host.leave()
         guest.leave()
         guest.stopBrowsing()
