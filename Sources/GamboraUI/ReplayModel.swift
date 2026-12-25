@@ -16,13 +16,17 @@ public final class ReplayModel: ObservableObject {
     @Published public private(set) var games: [ArchivedGame] = []
     @Published public private(set) var current: ArchivedGame?
     @Published public private(set) var timeline = ReplayTimeline(game: Game())
+    /// A problem, shown in red.
     @Published public var message: String?
+    /// Something worth knowing about the last import.
+    @Published public private(set) var note: String?
     @Published public private(set) var isAnalysing = false
     var onBranch: ((Game) -> Void)?
 
     init(store: ArchiveStore?, settings: AppSettings) {
         self.store = store
         self.settings = settings
+        board.onKey = { [weak self] key in self?.press(key) ?? false }
         board.onFrame = { [weak self] seconds in self?.advance(seconds) ?? false }
         refresh()
         if let first = games.first { open(first.id) }
@@ -47,6 +51,7 @@ public final class ReplayModel: ObservableObject {
             timeline.speed = speed
             current = game
             message = nil
+            note = nil
         } catch {
             message = "This saved game could not be read. \(error.localizedDescription)"
         }
@@ -64,6 +69,17 @@ public final class ReplayModel: ObservableObject {
     public func stepForward() { change { $0.stepForward() } }
     public func togglePlay() { change { $0.togglePlay() } }
     public func setSpeed(_ speed: Double) { change { $0.speed = speed } }
+
+    /// Left and right step through the game, and Space plays or pauses.
+    private func press(_ key: BoardKey) -> Bool {
+        switch key {
+        case .left: stepBack()
+        case .right: stepForward()
+        case .select: togglePlay()
+        default: return false
+        }
+        return true
+    }
 
     private func change(_ body: (inout ReplayTimeline) -> Void) {
         body(&timeline)
@@ -154,13 +170,16 @@ public final class ReplayModel: ObservableObject {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "pgn") ?? .plainText, .plainText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try importText(String(contentsOf: url, encoding: .utf8)) } catch { message = "The PGN could not be opened. \(error.localizedDescription)" }
+        do { try importData(Data(contentsOf: url)) } catch { message = "The PGN could not be opened. \(error.localizedDescription)" }
     }
 
+    public func importData(_ data: Data) throws { try importText(PGN.text(data)) }
+
     public func importText(_ text: String) throws {
-        let game = try ArchivedGame(importing: text)
+        let game = try ArchivedGame(importing: text), hasMore = try PGN.parse(text).hasMoreGames
         try store?.save(game)
         refresh()
         open(game.id)
+        if hasMore { note = "This file holds more than one game. The first one was imported." }
     }
 }

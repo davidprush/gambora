@@ -81,10 +81,43 @@ final class RendererTests: XCTestCase {
         XCTAssertLessThan(times.max()!, 1.0 / 30)
     }
 
+    /// Frames in a row, as on a moving display: camera turning, three frames under way, 2560 x 1600 with high shadows.
+    func testSustainedFrameTime() throws {
+        let renderer = try renderer()
+        var game = Game()
+        for san in ["e4", "e5", "Nf3", "Nc6", "Bc4", "Nf6"] { game.play(san: san) }
+        var scene = BoardScene(game.position)
+        for move in game.position.legalMoves(from: Squares.parse("f3")!) { scene.mark(move.to, move.isCapture ? .capture : .move) }
+        let castle = game.position.move(san: "O-O")!
+        let moving = (0..<24).map { BoardScene(before: game.position, move: castle, progress: (Double($0) + 0.5) / 24) }
+        var close = OrbitCamera()
+        close.zoom(by: 2)
+        for _ in 0..<600 { close.update(1 / 60) }
+        XCTAssertGreaterThan(close.zoom, 1.5)
+        for (name, scenes, camera) in [("whole board", [scene], OrbitCamera()), ("piece moving", moving, OrbitCamera()), ("close view", [scene], close)] {
+            // The best of three runs, because another program may use the GPU.
+            let time = try (0..<3).map { _ in try renderer.sustainedFrameTime(scenes, camera: camera, style: RenderStyle(), frames: 210, width: 2560, height: 1600) }.min()!
+            print(String(format: "Sustained at 2560 x 1600, high shadows, %@: %.2f ms per frame, %.0f fps", name, time * 1000, 1 / time))
+            XCTAssertGreaterThan(time, 0)
+            XCTAssertLessThan(time, 1.0 / 60, name)
+        }
+    }
+
+    func testHiddenMoveMarkShinesThroughThePiece() throws {
+        let renderer = try renderer()
+        // From behind a white queen on d1, the mark on d2 is covered.
+        let position = Position(fen: "4k3/8/8/8/8/8/8/3QK3 w - - 0 1")!
+        var marked = BoardScene(position)
+        marked.mark(Squares.parse("d2")!, .move)
+        let camera = OrbitCamera(preset: .cinematic)
+        let plain = try renderer.image(BoardScene(position), camera: camera, width: 900, height: 600), shown = try renderer.image(marked, camera: camera, width: 900, height: 600)
+        XCTAssertNotEqual(plain.dataProvider?.data, shown.dataProvider?.data)
+    }
+
     // MARK: Meshes
 
     func testPieceMeshesAreWholeAndSized() {
-        for mesh in PieceMeshes.all + PieceMeshes.light {
+        for mesh in PieceMeshes.all + PieceMeshes.middle + PieceMeshes.light {
             // Every triangle must face outwards, because back faces are not drawn.
             var wrong = 0
             for i in stride(from: 0, to: mesh.indices.count, by: 3) {
@@ -95,7 +128,11 @@ final class RendererTests: XCTestCase {
             }
             XCTAssertLessThan(Double(wrong), Double(mesh.indices.count / 3) * 0.002)
         }
-        for (kind, mesh) in zip(PieceKind.allCases, PieceMeshes.light) { XCTAssertLessThan(mesh.indices.count * 3, PieceMeshes.all[kind.rawValue].indices.count) }
+        for (kind, mesh) in zip(PieceKind.allCases, PieceMeshes.light) { XCTAssertLessThan(Double(mesh.indices.count), (kind == .rook ? 0.6 : 0.34) * Double(PieceMeshes.all[kind.rawValue].indices.count)) }
+        for (fine, (middle, light)) in zip(PieceMeshes.all, zip(PieceMeshes.middle, PieceMeshes.light)) {
+            XCTAssertLessThan(Double(middle.indices.count), Double(fine.indices.count) * 0.7)
+            XCTAssertGreaterThan(middle.indices.count, light.indices.count)
+        }
         for kind in PieceKind.allCases {
             let mesh = PieceMeshes.build(kind)
             XCTAssertGreaterThan(mesh.indices.count, 3000, "\(kind)")

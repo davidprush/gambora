@@ -42,6 +42,43 @@ public struct ArchivedGame: Codable, Identifiable, Equatable, Sendable {
     public var byteCount: Int { (try? ArchiveStore.encoder.encode(self).count) ?? pgn.utf8.count }
 }
 
+/// An unfinished game as it is written to disk after every move.
+public struct CurrentGame: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case computer, local, lan }
+    public var id: UUID
+    public var kind: Kind
+    public var side: Side
+    public var tier: AITier
+    public var startFEN: String
+    public var moves: [String]
+    public var whiteClock: Double?
+    public var blackClock: Double?
+    /// Name of the other player in a LAN match.
+    public var opponentName: String?
+
+    public init(id: UUID, kind: Kind, side: Side, tier: AITier, game: Game, clocks: (white: Double, black: Double)?, opponentName: String? = nil) {
+        self.id = id
+        self.kind = kind
+        self.side = side
+        self.tier = tier
+        startFEN = game.start.fen
+        moves = game.moves.map(\.move.uci)
+        whiteClock = clocks?.white
+        blackClock = clocks?.black
+        self.opponentName = opponentName
+    }
+
+    public var clocks: (white: Double, black: Double)? { whiteClock.flatMap { white in blackClock.map { (white, $0) } } }
+
+    /// Rebuilds the game, or nil when the file does not hold a legal one.
+    public func game() -> Game? {
+        guard let start = Position(fen: startFEN) else { return nil }
+        var game = Game(start: start)
+        for move in moves { guard game.play(uci: move, adjudicates: false) else { return nil } }
+        return game
+    }
+}
+
 /// One JSON file per game in a folder.
 public final class ArchiveStore {
     static let encoder: JSONEncoder = {
@@ -84,6 +121,21 @@ public final class ArchiveStore {
 
     private func write(_ game: ArchivedGame) throws {
         try ArchiveStore.encoder.encode(game).write(to: url(game.id), options: .atomic)
+    }
+
+    // MARK: The game being played
+
+    private var currentFile: URL { folder.appending(path: "current-game.autosave") }
+
+    /// Keeps the running game, so it survives a restart. Nil removes the copy.
+    public func keep(_ game: CurrentGame?) throws {
+        if let game { try ArchiveStore.encoder.encode(game).write(to: currentFile, options: .atomic) } else if FileManager.default.fileExists(atPath: currentFile.path) {
+            try FileManager.default.removeItem(at: currentFile)
+        }
+    }
+
+    public func keptGame() -> CurrentGame? {
+        (try? Data(contentsOf: currentFile)).flatMap { try? ArchiveStore.decoder.decode(CurrentGame.self, from: $0) }
     }
 
     /// Adds a game, or replaces the copy with the same id.

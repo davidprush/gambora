@@ -13,10 +13,51 @@ public protocol BoardMetalViewSource: AnyObject {
     func orbit(dx: CGFloat, dy: CGFloat)
     func release(vx: CGFloat, vy: CGFloat)
     func zoom(by factor: CGFloat)
+    /// Returns false for a key that is not used.
+    func pressed(_ key: BoardMetalView.Key) -> Bool
+    /// One square in words, its place in the view with a top-left origin, and the action a click on it has.
+    func describe(_ square: Square) -> String
+    func frame(of square: Square, size: CGSize) -> CGRect
+    func activate(_ square: Square)
+}
+
+/// One board square for VoiceOver.
+private final class SquareElement: NSAccessibilityElement {
+    let square: Square
+    weak var board: BoardMetalView?
+
+    init(_ square: Square, _ board: BoardMetalView) {
+        self.square = square
+        self.board = board
+        super.init()
+        setAccessibilityRole(.button)
+        setAccessibilityParent(board)
+    }
+
+    // VoiceOver calls these on the main thread.
+    override func accessibilityLabel() -> String? { MainActor.assumeIsolated { board?.source?.describe(square) } }
+
+    override func accessibilityFrame() -> NSRect {
+        MainActor.assumeIsolated {
+            guard let board, let window = board.window, let area = board.source?.frame(of: square, size: board.bounds.size) else { return .zero }
+            let local = NSRect(x: area.minX, y: board.isFlipped ? area.minY : board.bounds.height - area.maxY, width: area.width, height: area.height)
+            return window.convertToScreen(board.convert(local, to: nil))
+        }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        MainActor.assumeIsolated {
+            board?.source?.activate(square)
+            board?.wake()
+            return board?.source != nil
+        }
+    }
 }
 
 /// Live Metal view at the full backing resolution. It follows ProMotion displays up to 120 Hz and sleeps when nothing moves.
 public final class BoardMetalView: MTKView, MTKViewDelegate {
+    public enum Key: Sendable { case left, right, up, down, select, cancel }
+
     private let renderer: SceneRenderer
     public weak var source: BoardMetalViewSource?
     private var lastFrame: TimeInterval = 0
@@ -38,8 +79,11 @@ public final class BoardMetalView: MTKView, MTKViewDelegate {
         colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         delegate = self
         setAccessibilityElement(true)
-        setAccessibilityRole(.image)
-        setAccessibilityLabel("3D chess board")
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Chess board")
+        setAccessibilityHelp("Arrow keys move over the squares. Return or Space picks a piece and plays a move.")
+        // Read from the eighth rank down, a to h, like a printed diagram.
+        setAccessibilityChildren((0..<64).map { SquareElement(Squares.at(file: $0 % 8, rank: 7 - $0 / 8), self) })
     }
 
     @available(*, unavailable) required init(coder: NSCoder) { fatalError("not used") }
@@ -80,6 +124,29 @@ public final class BoardMetalView: MTKView, MTKViewDelegate {
     // MARK: Input
 
     override public var acceptsFirstResponder: Bool { true }
+
+    override public func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // The board takes the keyboard when its page opens, unless something is being typed.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let window = self.window, !(window.firstResponder is NSText) else { return }
+            window.makeFirstResponder(self)
+        }
+    }
+
+    override public func keyDown(with event: NSEvent) {
+        let key: Key? = switch event.keyCode {
+        case 123: .left
+        case 124: .right
+        case 125: .down
+        case 126: .up
+        case 36, 49, 76: .select
+        case 53: .cancel
+        default: nil
+        }
+        if let key, event.modifierFlags.intersection([.command, .option, .control]).isEmpty, source?.pressed(key) == true { wake() } else { super.keyDown(with: event) }
+    }
+
     override public func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override public var mouseDownCanMoveWindow: Bool { false }
 

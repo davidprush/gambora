@@ -9,6 +9,9 @@ First release.
 - Animated glides, knight leaps, captures, castling and promotion, with a 3D promotion picker
 - Full FIDE rules, FEN and PGN import and export, undo and hints that explain the tactic
 - Five AI levels, a thinking-time control and four personalities
-- LAN matches over Bonjour and TLS-PSK, with `gambora://join` invites, mutual undo and reconnect
+- LAN matches over Bonjour and TLS-PSK, with six-character codes, a salt for every match, `gambora://join` invites, mutual undo and reconnect
+- Claim the win, save, or play on against the computer when a LAN opponent does not come back
+- Autosave after every move, and a question before a running game is given up or replaced
+- Keyboard play, typed moves, VoiceOver and Reduce Motion
 - Replay Studio with a move slider, move marks and Branch & Play From Here
 - System, Light and Dark appearance, a full menu bar and a Settings window

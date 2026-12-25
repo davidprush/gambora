@@ -40,6 +40,8 @@ struct ReplayView: View {
                     Spacer()
                     if let message = replay.message {
                         Text(message).font(.system(size: 12)).foregroundStyle(palette.red).lineLimit(1)
+                    } else if let note = replay.note {
+                        Text(note).font(.system(size: 12, weight: .medium)).foregroundStyle(palette.gold).lineLimit(1)
                     } else {
                         Text("Compact PGN + JSON · not a video file").font(.system(size: 12)).foregroundStyle(palette.muted)
                     }
@@ -99,13 +101,22 @@ struct ReplayView: View {
                     Text("No saved games. Finished games are added here, and you can import a PGN file.").font(.system(size: 13)).foregroundStyle(palette.secondary).padding(.horizontal, 16)
                     Spacer()
                 } else {
-                    ScrollView {
-                        LazyVStack(spacing: 8) { ForEach(replay.games) { row($0) } }.padding(.horizontal, 12).padding(.bottom, 12)
+                    // Only whole cards are shown: the list is as tall as the rows that fit, and scrolling stops on a row.
+                    GeometryReader { geometry in
+                        let space = geometry.size.height - 12, rows = max(1, Int((space + 8) / (Self.rowHeight + 8)))
+                        let height = min((space + 8) / CGFloat(rows) - 8, Self.rowHeight * 1.25)
+                        ScrollView {
+                            LazyVStack(spacing: 8) { ForEach(replay.games) { row($0).frame(height: height) } }.scrollTargetLayout().padding(.horizontal, 12)
+                        }
+                        .scrollTargetBehavior(.viewAligned)
+                        .frame(height: CGFloat(rows) * (height + 8) - 8)
                     }
                 }
             }
         }
     }
+
+    private static let rowHeight: CGFloat = 78
 
     private func row(_ game: ArchivedGame) -> some View {
         let chosen = game.id == replay.current?.id
@@ -123,7 +134,8 @@ struct ReplayView: View {
                 Button("Export PGN") { replay.export(game) }.buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(palette.accent)
             }
         }
-        .padding(11)
+        .padding(.horizontal, 11)
+        .frame(maxHeight: .infinity)
         .background(chosen ? palette.accentSoft : palette.inset, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(chosen ? palette.accent : palette.border))
         .contentShape(Rectangle())

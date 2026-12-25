@@ -16,7 +16,7 @@ public enum PieceSet: String, CaseIterable, Codable, Sendable, Identifiable {
 
     public var detail: String {
         switch self {
-        case .staunton: return "Sculptural ivory and obsidian with brass collars"
+        case .staunton: return "Ivory with warm gold, obsidian with brass"
         case .brass: return "Brass fittings on both sides"
         case .crystal: return "Clear and smoked crystal"
         case .wood: return "Boxwood and rosewood"
@@ -26,7 +26,7 @@ public enum PieceSet: String, CaseIterable, Codable, Sendable, Identifiable {
     /// Body and accent material numbers used by the shader.
     func materials(white: Bool) -> (body: Float, accent: Float) {
         switch self {
-        case .staunton: return white ? (0, 0) : (1, 2)
+        case .staunton: return white ? (0, 8) : (1, 2)
         case .brass: return white ? (0, 2) : (2, 1)
         case .crystal: return white ? (3, 3) : (4, 4)
         case .wood: return white ? (5, 5) : (6, 6)

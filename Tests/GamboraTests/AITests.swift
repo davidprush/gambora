@@ -56,20 +56,41 @@ final class AITests: XCTestCase {
     func testSearchIsDeterministic() {
         let fen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3"
         for tier in AITier.allCases {
-            let configuration = AIConfiguration(tier: tier, thinkingTime: 0.2, backend: .cpuFallback, seed: 5)
+            let configuration = AIConfiguration(tier: tier, backend: .cpuFallback, seed: 5, nodeLimit: 60_000)
             let first = ai.chooseMove(Position(fen: fen)!, configuration: configuration)
             let second = ChessAI(tableBits: 16).chooseMove(Position(fen: fen)!, configuration: configuration)
             XCTAssertEqual(first, second, tier.title)
         }
     }
 
-    func testThinkingTimeSetsTheWorkLimit() {
-        let short = AIConfiguration(tier: .apex, thinkingTime: 0.1, backend: .cpuFallback)
-        let long = AIConfiguration(tier: .apex, thinkingTime: 1, backend: .cpuFallback)
-        let a = ai.chooseMove(.start, configuration: short)!, b = ai.chooseMove(.start, configuration: long)!
-        XCTAssertLessThanOrEqual(a.nodes, short.settings.nodeLimit)
-        XCTAssertGreaterThan(b.nodes, a.nodes)
-        XCTAssertGreaterThanOrEqual(b.depth, a.depth)
+    /// Master and Apex use the time the player set, and never noticeably more.
+    func testThinkingTimeIsKept() {
+        let middle = Position(fen: "r1bq1rk1/ppp2ppp/2np1n2/2b1p1N1/2B1P3/2NP4/PPP2PPP/R1BQ1RK1 w - - 0 8")!
+        for tier in [AITier.master, .apex] {
+            for budget in [0.5, 1.5, 3] {
+                let start = Date()
+                XCTAssertNotNil(ai.chooseMove(middle, configuration: AIConfiguration(tier: tier, thinkingTime: budget, backend: .cpuFallback)))
+                let used = Date().timeIntervalSince(start)
+                print(String(format: "%@ with a budget of %.1f s used %.2f s", tier.title, budget, used))
+                XCTAssertGreaterThan(used, budget * 0.9, tier.title)
+                XCTAssertLessThan(used, budget + 0.25, tier.title)
+            }
+        }
+    }
+
+    func testAForcedReplyIsPlayedAtOnce() {
+        let forced = Position(fen: "7k/8/8/8/8/8/1r6/K7 w - - 0 1")!
+        XCTAssertEqual(forced.legalMoves().count, 1)
+        let start = Date()
+        XCTAssertEqual(ai.chooseMove(forced, configuration: AIConfiguration(tier: .master, thinkingTime: 5, backend: .cpuFallback))?.move.uci, "a1b2")
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.5)
+    }
+
+    func testBadgesNameTheEvaluatorInUse() {
+        XCTAssertEqual(AITier.apex.badge(usesGPU: false), "CPU Evaluator")
+        XCTAssertEqual(AITier.apex.badge(usesGPU: true), "MLX GPU")
+        XCTAssertNotEqual(AITier.master.badge(usesGPU: true), "MLX GPU", "Only Apex uses the GPU")
+        for tier in AITier.allCases { XCTAssertFalse(tier.method.localizedCaseInsensitiveContains("network"), tier.method) }
     }
 
     func testPersonalitiesWeighPositionsDifferently() {
@@ -85,7 +106,7 @@ final class AITests: XCTestCase {
             while !game.isOver, game.moves.count < 160 {
                 let tier: AITier = game.position.sideToMove == masterSide ? .master : .novice
                 let result = ai.chooseMove(game.position, history: game.history,
-                                           configuration: AIConfiguration(tier: tier, thinkingTime: 0.05, backend: .cpuFallback, seed: 3))
+                                           configuration: AIConfiguration(tier: tier, backend: .cpuFallback, seed: 3, nodeLimit: 20_000))
                 game.play(result!.move)
             }
             if game.outcome?.winner == masterSide { points += 1 }
@@ -97,7 +118,7 @@ final class AITests: XCTestCase {
     func testAvoidsRepetitionWhenWinning() {
         let position = Position(fen: "7k/8/8/8/8/8/R7/K7 w - - 0 1")!
         var game = Game(start: position)
-        let configuration = AIConfiguration(tier: .master, thinkingTime: 0.3, backend: .cpuFallback)
+        let configuration = AIConfiguration(tier: .master, backend: .cpuFallback, nodeLimit: 120_000)
         while !game.isOver, game.moves.count < 80 { game.play(ai.chooseMove(game.position, history: game.history, configuration: configuration)!.move) }
         XCTAssertEqual(game.outcome?.reason, .checkmate)
     }

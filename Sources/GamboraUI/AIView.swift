@@ -29,10 +29,10 @@ struct AIView: View {
                 HStack {
                     Text("Thinking time").font(.system(size: 13, weight: .semibold))
                     Spacer()
-                    Text(String(format: "%.1f s / move", settings.values.thinkingTime)).font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(palette.secondary)
+                    Text(String(format: "up to %.1f s / move", settings.values.thinkingTime)).font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(palette.secondary)
                 }
                 Track(value: $settings.values.thinkingTime, range: 0.5...10, step: 0.5, label: "Thinking time in seconds")
-                Text("Used by Master and Apex. The other levels search a fixed depth.").font(.system(size: 12)).foregroundStyle(palette.muted)
+                Text("Used in full by Master and Apex. Low clocks shorten it. The other levels search a fixed depth.").font(.system(size: 12)).foregroundStyle(palette.muted)
                 HStack(spacing: 12) {
                     Text("Personality").font(.system(size: 13, weight: .semibold))
                     Choices(values: Personality.allCases.map { ($0, $0.title) }, selection: $settings.values.personality, label: "Personality")
@@ -41,8 +41,7 @@ struct AIView: View {
                 Text(settings.values.personality.detail + ".").font(.system(size: 12)).foregroundStyle(palette.muted)
                 Spacer(minLength: 4)
                 Button("Play \(settings.values.tier.title)") {
-                    model.start(opponent: .computer, side: model.side, minutes: settings.values.clockMinutes)
-                    model.tab = .play
+                    model.request(opponent: .computer, side: model.side, minutes: settings.values.clockMinutes)
                 }
                 .buttonStyle(.app(.primary, wide: true))
             }
@@ -59,7 +58,7 @@ struct AIView: View {
                     Text(tier.method).font(.system(size: 12)).foregroundStyle(palette.secondary)
                 }
                 Spacer()
-                Pill(text: tier.badge, color: palette.accent, filled: chosen)
+                Pill(text: tier.badge(usesGPU: model.evaluatorUsesGPU), color: palette.accent, filled: chosen)
                 Text("~\(String(tier.targetElo))").font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(palette.secondary).frame(width: 52, alignment: .trailing)
             }
             .padding(.horizontal, 14)
@@ -76,19 +75,19 @@ struct AIView: View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
                 Eyebrow("Engine")
-                Text("Swift rules core, MLX evaluation").font(.system(size: 20, weight: .bold))
+                Text("Swift rules core, PeSTO evaluation").font(.system(size: 20, weight: .bold))
                 Spacer(minLength: 0)
                 box("64-bit magic bitboards", "Move generation, make and unmake, Zobrist hashing. Shared by search, hints, LAN sync and replay.", palette.cyan)
                 arrow
                 box("Full FIDE rules", "Castling, en passant and promotion. Checkmate and stalemate. Draws by repetition, 50 moves and material.", palette.gold)
                 arrow
                 HStack(spacing: 12) {
-                    box("MLX on the GPU", "Policy and value heads scored in one batch to order Apex's moves.", palette.purple, active: model.evaluatorName == "MLX GPU")
-                    box("PeSTO on the CPU", "The same weights in plain Swift. Takes over when MLX is off or missing.", palette.green, active: model.evaluatorName != "MLX GPU")
+                    box("PeSTO on the CPU", "Fixed tables of piece and square values. Every level judges positions with them.", palette.green, active: true)
+                    box("MLX on the GPU", "Optional. The same tables, scored in one batch to set Apex's move order.", palette.purple, active: model.evaluatorUsesGPU)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                Text("In use on this Mac: \(model.evaluatorName). No language model and no download.").font(.system(size: 12)).foregroundStyle(palette.secondary)
+                Text("Apex's moves are ordered by: \(model.evaluatorUsesGPU ? "MLX GPU" : "CPU Evaluator"). No neural network, no language model and no download.").font(.system(size: 12)).foregroundStyle(palette.secondary)
             }
         }
     }

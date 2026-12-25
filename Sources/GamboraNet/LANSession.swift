@@ -1,6 +1,7 @@
 import Foundation
 import GamboraCore
 import Network
+import dnssd
 
 public struct NearbyMatch: Identifiable, Hashable, Sendable {
     public let id: String
@@ -8,6 +9,20 @@ public struct NearbyMatch: Identifiable, Hashable, Sendable {
     /// Colour the guest will play, when the host announced it.
     public let guestSide: Side?
     public let endpoint: NWEndpoint
+    /// Missing when the host runs a version this one cannot play with.
+    public let salt: MatchSalt?
+}
+
+/// Why matches cannot be found or offered right now.
+public enum NetworkProblem: Equatable, Sendable {
+    /// The player said no to local network access.
+    case denied
+    /// Nothing comes back from the network, most often because macOS still asks the player for permission.
+    case unanswered
+    case other(String)
+
+    /// The answer is a switch in System Settings.
+    public var needsAccess: Bool { self == .denied || self == .unanswered }
 }
 
 /// One LAN match over Bonjour and TLS with a pre-shared key. All work happens on the main queue.
@@ -24,6 +39,18 @@ public final class LANSession {
     public private(set) var code: MatchCode?
     public private(set) var nearby: [NearbyMatch] = [] { didSet { if nearby != oldValue { onChange?() } } }
     public private(set) var isBrowsing = false
+    /// Set while macOS keeps the app off the local network, or the network is down.
+    public private(set) var problem: NetworkProblem? { didSet { if problem != oldValue { onChange?() } } }
+    /// True once nearby Macs can see the hosted match.
+    public private(set) var isAdvertised = false { didSet { if isAdvertised != oldValue { onChange?() } } }
+    /// Salt of the hosted match.
+    public private(set) var salt: MatchSalt?
+    /// Wrong codes tried against the hosted match since its code last changed.
+    public private(set) var wrongAttempts = 0
+    /// Rises each time the code is replaced because of wrong attempts.
+    public private(set) var codeChanges = 0
+    /// When the wait for a lost opponent ends.
+    public private(set) var reconnectDeadline: Date?
     /// Round trip time in milliseconds.
     public private(set) var latency: Double?
     /// Port of the running listener, once it is ready.
@@ -32,20 +59,44 @@ public final class LANSession {
     public var onChange: (() -> Void)?
     public var onEvent: ((MatchEngine.Event) -> Void)?
 
-    /// Seconds a join attempt may take, and how long a guest keeps trying to come back.
+    /// Seconds a join attempt may take once the network answers, and how long both Macs wait for a lost connection.
     public var joinTimeout = 6.0
     public var reconnectWindow = 90.0
+    /// Seconds without any sign of life before the connection counts as lost.
+    public var silenceLimit = 8.0
+
+    /// Wrong codes a host accepts before it changes its code, or before it stops answering for a while during a match.
+    public static let attemptLimit = 5
+    static let lockoutSeconds = 30.0
+    /// Callers that may be in their TLS handshake at the same time.
+    static let pendingLimit = 3
 
     private var listener: NWListener?
     private var browser: NWBrowser?
     private var connection: NWConnection?
-    private var candidates: [NWEndpoint] = []
+    private struct Candidate: Hashable {
+        let endpoint: NWEndpoint
+        let salt: MatchSalt
+    }
+
+    private var candidates: [Candidate] = []
+    /// Hosts that refused the code. They are not asked again with the same one.
+    private var refused: Set<Candidate> = []
     private var joinedEndpoint: NWEndpoint?
-    private var attempting: NWEndpoint?
+    private var attempting: Candidate?
+    private let probe = NetworkProbe()
+    /// Set once the network has proved that it can be used.
+    private var isNetworkOpen = false
+    /// Seconds the network has to answer before the page says that something is missing. It normally takes one.
+    static let patience = 3.0
+    private var isJoinClockRunning = false
+    private var isSearching = false
+    private var pending: [NWConnection] = []
+    private var lockedUntil: Date?
+    private var offer: (name: String, side: Side, advertise: Bool)?
     private let resolver = ServiceResolver()
     private var key = Data()
     private var generation = 0
-    private var lostAt: Date?
     private var heartbeat: Timer?
     private var lastHeard = Date()
 
@@ -75,29 +126,45 @@ public final class LANSession {
     // MARK: Host
 
     /// Starts listening. The name is shown to nearby players, so it should not be a computer name. The code itself is never broadcast.
+    /// Its salt is, because a guest needs it to make the same key.
     public func host(code: MatchCode = .random(), name: String, side: Side, minutes: Int? = nil, start: Position = .start, advertise: Bool = true) {
         leave()
-        self.code = code
-        key = code.preSharedKey()
+        problem = nil
         engine = MatchEngine(host: name, side: side, minutes: minutes, start: start)
+        offer = (name, side, advertise)
+        codeChanges = 0
+        listen(code: code)
+    }
+
+    private func listen(code: MatchCode) {
+        guard let offer else { return }
+        let salt = MatchSalt.random()
+        self.code = code
+        self.salt = salt
+        key = code.preSharedKey(salt: salt)
+        wrongAttempts = 0
+        isAdvertised = false
+        port = nil
         do {
             let listener = try NWListener(using: LANSession.parameters(key: key))
-            if advertise {
-                let record = NWTXTRecord(["v": "1", "guest": side.other.name.lowercased()])
-                listener.service = NWListener.Service(name: String(name.prefix(40)), type: LANSession.serviceType, txtRecord: record)
+            if offer.advertise {
+                let record = NWTXTRecord(["v": String(MatchEngine.version), "guest": offer.side.other.name.lowercased(), "salt": salt.hex])
+                listener.service = NWListener.Service(name: String(offer.name.prefix(40)), type: LANSession.serviceType, txtRecord: record)
+                listener.serviceRegistrationUpdateHandler = { [weak self, weak listener] change in
+                    MainActor.assumeIsolated {
+                        guard let self, let listener, self.listener === listener else { return }
+                        if case .add = change {
+                            self.isAdvertised = true
+                            self.problem = nil
+                        } else { self.isAdvertised = false }
+                    }
+                }
             }
             listener.stateUpdateHandler = { [weak self, weak listener] newState in
                 MainActor.assumeIsolated {
                     guard let self, let listener, self.listener === listener else { return }
-                    switch newState {
-                    case .ready:
-                        self.port = listener.port?.rawValue
-                        self.onChange?()
-                    case .failed(let error):
-                        self.stopNetwork()
-                        self.state = .failed("The match could not be opened on this network. \(error.localizedDescription)")
-                    default: break
-                    }
+                    self.port = newState == .ready ? listener.port?.rawValue : self.port
+                    self.hostStateChanged(newState)
                 }
             }
             listener.newConnectionHandler = { [weak self] incoming in
@@ -106,24 +173,94 @@ public final class LANSession {
             self.listener = listener
             state = .hosting
             listener.start(queue: .main)
+            if offer.advertise {
+                // Without permission the listener still reports that it is ready, but the announcement is never confirmed.
+                after(LANSession.patience) { session in
+                    guard session.listener === listener, !session.isAdvertised, session.problem == nil else { return }
+                    session.problem = .unanswered
+                }
+            }
         } catch {
             state = .failed("The match could not be opened. \(error.localizedDescription)")
         }
     }
 
+    func hostStateChanged(_ newState: NWListener.State) {
+        switch newState {
+        case .ready:
+            // Ready does not mean allowed, see NetworkProbe. The announcement tells.
+            if offer?.advertise == false { isAdvertised = true }
+            onChange?()
+        case .waiting(let error): problem = LANSession.problem(error)
+        case .failed(let error):
+            let found = LANSession.problem(error)
+            stopNetwork()
+            if found == .denied { problem = found }
+            state = .failed(found == .denied ? "The match could not be opened without local network access."
+                : "The match could not be opened on this network. \(error.localizedDescription)")
+        default: break
+        }
+    }
+
+    static func problem(_ error: NWError) -> NetworkProblem {
+        if case .dns(let code) = error, code == DNSServiceErrorType(kDNSServiceErr_PolicyDenied) { return .denied }
+        if case .posix(let code) = error, code == .EPERM || code == .EACCES { return .denied }
+        return .other(error.localizedDescription)
+    }
+
+    /// Counts a caller that failed the handshake because its code is wrong. Guessing is useless after a few tries:
+    /// an open match gets a new code and salt, and a running match stops answering for a while.
+    func noteWrongCode() {
+        wrongAttempts += 1
+        guard wrongAttempts >= LANSession.attemptLimit else { return }
+        pending.forEach { $0.cancel() }
+        pending = []
+        if state == .hosting {
+            listener?.cancel()
+            listener = nil
+            codeChanges += 1
+            listen(code: .random())
+        } else {
+            wrongAttempts = 0
+            lockedUntil = Date().addingTimeInterval(LANSession.lockoutSeconds)
+        }
+        onChange?()
+    }
+
+    /// True while new callers are turned away.
+    var isLockedOut: Bool { lockedUntil.map { $0 > Date() } ?? false }
+
+    private func forget(_ incoming: NWConnection) -> Bool {
+        guard let index = pending.firstIndex(where: { $0 === incoming }) else { return false }
+        pending.remove(at: index)
+        return true
+    }
+
     /// A new connection counts only after its TLS handshake, which proves the caller knows the code.
     private func accept(_ incoming: NWConnection) {
+        guard pending.count < LANSession.pendingLimit, !isLockedOut else { return incoming.cancel() }
+        lockedUntil = nil
+        pending.append(incoming)
+        after(5) { session in if session.forget(incoming) { incoming.cancel() } }
         incoming.stateUpdateHandler = { [weak self, weak incoming] newState in
             MainActor.assumeIsolated {
                 guard let self, let incoming else { return }
                 switch newState {
                 case .ready:
+                    guard self.forget(incoming) else { return incoming.cancel() }
+                    self.wrongAttempts = 0
                     if self.connection != nil, self.state == .connected, Date().timeIntervalSince(self.lastHeard) < 5 {
                         incoming.cancel()
                         return
                     }
                     self.attach(incoming)
-                case .failed, .cancelled: self.dropped(incoming)
+                case .failed(let error), .waiting(let error):
+                    if self.forget(incoming) {
+                        incoming.cancel()
+                        if case .tls = error { self.noteWrongCode() }
+                    } else { self.dropped(incoming) }
+                case .cancelled:
+                    if !self.forget(incoming) { self.dropped(incoming) }
                 default: break
                 }
             }
@@ -134,59 +271,155 @@ public final class LANSession {
     // MARK: Guest
 
     public func startBrowsing() {
-        guard browser == nil else { return }
+        guard browser == nil, usesBrowser else { return }
         let parameters = NWParameters()
         parameters.includePeerToPeer = true
         let browser = NWBrowser(for: .bonjourWithTXTRecord(type: LANSession.serviceType, domain: nil), using: parameters)
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             MainActor.assumeIsolated { self?.updateNearby(results) }
         }
+        browser.stateUpdateHandler = { [weak self, weak browser] newState in
+            MainActor.assumeIsolated {
+                guard let self, let browser, self.browser === browser else { return }
+                self.browserStateChanged(newState)
+            }
+        }
         self.browser = browser
         isBrowsing = true
         browser.start(queue: .main)
+        isNetworkOpen = false
+        probe.ask { [weak self] error in self?.networkAnswered(error) }
+        after(LANSession.patience) { session in
+            guard session.browser === browser, !session.isNetworkOpen, session.problem == nil else { return }
+            session.problem = .unanswered
+        }
         onChange?()
+    }
+
+    /// The network can be used, or macOS said why not. Only then does the time for a join begin.
+    func networkAnswered(_ error: DNSServiceErrorType?) {
+        if let error {
+            problem = LANSession.problem(.dns(error))
+        } else {
+            isNetworkOpen = true
+            problem = nil
+            startJoinClock()
+        }
+    }
+
+    func browserStateChanged(_ newState: NWBrowser.State) {
+        switch newState {
+        case .waiting(let error): problem = LANSession.problem(error)
+        case .failed(let error):
+            problem = LANSession.problem(error)
+            browser?.cancel()
+            browser = nil
+            isBrowsing = false
+            onChange?()
+        default: break
+        }
+    }
+
+    /// Puts a network problem on show, for window pictures.
+    public func stage(problem: NetworkProblem?) { self.problem = problem }
+
+    /// Tests switch the real browser off and report its states themselves.
+    var usesBrowser = true
+
+    /// Looks again when the player comes back from System Settings.
+    public func retryAfterDenial() { if problem == .denied { retryNetwork() } }
+
+    /// Looks again after the player changed something in System Settings.
+    public func retryNetwork() {
+        if let code, let offer, state != .connected, state != .reconnecting, state != .joining {
+            let minutes = engine?.minutes
+            host(code: code, name: offer.name, side: offer.side, minutes: minutes, advertise: offer.advertise)
+        } else {
+            stopBrowsing()
+            problem = nil
+            startBrowsing()
+        }
     }
 
     public func stopBrowsing() {
         browser?.cancel()
         browser = nil
+        probe.cancel()
+        isNetworkOpen = false
         isBrowsing = false
+        if engine?.role != .host { problem = nil }
         nearby = []
     }
 
     private func updateNearby(_ results: Set<NWBrowser.Result>) {
+        if !results.isEmpty, !isNetworkOpen { networkAnswered(nil) }
         nearby = results.compactMap { result in
             guard case .service(let name, _, let domain, _) = result.endpoint else { return nil }
-            var side: Side?
-            if case .bonjour(let record) = result.metadata { side = record["guest"] == "white" ? .white : record["guest"] == "black" ? .black : nil }
-            return NearbyMatch(id: name + "." + domain, name: name, guestSide: side, endpoint: result.endpoint)
+            var side: Side?, salt: MatchSalt?
+            if case .bonjour(let record) = result.metadata {
+                side = record["guest"] == "white" ? .white : record["guest"] == "black" ? .black : nil
+                if record["v"] == String(MatchEngine.version) { salt = record["salt"].flatMap { MatchSalt($0) } }
+            }
+            return NearbyMatch(id: name + "." + domain, name: name, guestSide: side, endpoint: result.endpoint, salt: salt)
         }.sorted { $0.name < $1.name }
         if state == .joining, connection == nil, joinedEndpoint == nil {
-            candidates = nearby.map(\.endpoint)
+            candidates = LANSession.candidates(nearby).filter { !refused.contains($0) }
             tryNext()
         }
     }
 
-    /// Joins with a code. Without an endpoint, every match found on the network is tried until one accepts the code.
-    public func join(code: MatchCode, name: String, endpoint: NWEndpoint? = nil) {
-        let found = nearby
+    private static func candidates(_ matches: [NearbyMatch]) -> [Candidate] {
+        matches.compactMap { match in match.salt.map { Candidate(endpoint: match.endpoint, salt: $0) } }
+    }
+
+    /// Joins with a code. Without a match, every match found on the network is tried until one accepts the code.
+    public func join(code: MatchCode, name: String, match: NearbyMatch? = nil) {
+        if let match {
+            guard let salt = match.salt else { return state = .failed("The other Mac runs a different Gambora version.") }
+            join(code: code, name: name, endpoint: match.endpoint, salt: salt)
+        } else { begin(code, name, LANSession.candidates(nearby), isSearching: true) }
+    }
+
+    func join(code: MatchCode, name: String, endpoint: NWEndpoint, salt: MatchSalt) {
+        begin(code, name, [Candidate(endpoint: endpoint, salt: salt)], isSearching: false)
+    }
+
+    private func begin(_ code: MatchCode, _ name: String, _ found: [Candidate], isSearching: Bool) {
         leave()
         self.code = code
-        key = code.preSharedKey()
         engine = MatchEngine(guest: name)
-        candidates = endpoint.map { [$0] } ?? found.map(\.endpoint)
+        candidates = found
+        self.isSearching = isSearching
         state = .joining
-        if endpoint == nil { startBrowsing() }
-        let attempt = generation
-        after(joinTimeout) { session in
-            guard session.generation == attempt, session.state == .joining else { return }
-            session.fail("No match with code \(code) answered. Check the code and that both Macs are on the same network.")
-        }
+        if isSearching {
+            // A new search finds out whether the network can be used, and the join clock waits for that. While macOS asks
+            // for permission nothing can be found, so that time does not count.
+            stopBrowsing()
+            startBrowsing()
+        } else { startJoinClock() }
         tryNext()
     }
 
+    private func startJoinClock() {
+        guard state == .joining, !isJoinClockRunning, let code else { return }
+        isJoinClockRunning = true
+        let attempt = generation
+        after(joinTimeout) { session in
+            guard session.generation == attempt, session.state == .joining else { return }
+            guard session.problem?.needsAccess != true else { return session.isJoinClockRunning = false }
+            session.fail(session.refused.isEmpty
+                ? "No match with code \(code) answered. Check the code and that both Macs are on the same network."
+                : "The code \(code) is not right for the matches found here. Check it on the host Mac.")
+        }
+    }
+
     private func tryNext() {
-        guard state == .joining, connection == nil, !candidates.isEmpty else { return }
+        guard state == .joining, connection == nil else { return }
+        if candidates.isEmpty {
+            // The one chosen match refused the code, so waiting longer is pointless.
+            if !isSearching, !refused.isEmpty { fail("That code is not right for this match. Check it on the host Mac.") }
+            return
+        }
         let next = candidates.removeFirst()
         // One silent host must not use up the whole join time.
         let attempt = generation, share = candidates.isEmpty ? joinTimeout : 2.5
@@ -196,15 +429,16 @@ public final class LANSession {
             session.connection = nil
             session.tryNext()
         }
-        open(next)
+        attempting = next
+        key = code?.preSharedKey(salt: next.salt) ?? Data()
+        open(next.endpoint)
     }
 
     /// Resolves the service again on every attempt, so a host that came back on another port is still found.
     private func open(_ endpoint: NWEndpoint) {
-        attempting = endpoint
         let attempt = generation
         resolver.resolve(endpoint) { [weak self] target in
-            guard let self, self.generation == attempt, self.connection == nil, self.attempting == endpoint else { return }
+            guard let self, self.generation == attempt, self.connection == nil, (self.joinedEndpoint ?? self.attempting?.endpoint) == endpoint else { return }
             self.connect(to: target, service: endpoint)
         }
         if state == .reconnecting {
@@ -224,7 +458,12 @@ public final class LANSession {
                 case .ready:
                     self.joinedEndpoint = endpoint
                     self.attach(attempt)
-                case .waiting, .failed, .cancelled: self.dropped(attempt)
+                case .waiting(let error), .failed(let error):
+                    if self.state == .joining, self.connection === attempt, case .tls = error, let candidate = self.attempting {
+                        self.refused.insert(candidate)
+                    }
+                    self.dropped(attempt)
+                case .cancelled: self.dropped(attempt)
                 default: break
                 }
             }
@@ -237,7 +476,7 @@ public final class LANSession {
     private func attach(_ connection: NWConnection) {
         if self.connection !== connection { self.connection?.cancel() }
         self.connection = connection
-        lostAt = nil
+        reconnectDeadline = nil
         lastHeard = Date()
         receive(connection)
         if let greeting = engine?.greeting() { send(greeting) }
@@ -251,7 +490,15 @@ public final class LANSession {
         latency = nil
         guard let engine else { return }
         if engine.isReady, !engine.game.isOver {
-            lostAt = lostAt ?? Date()
+            if reconnectDeadline == nil {
+                let deadline = Date().addingTimeInterval(reconnectWindow), attempt = generation
+                reconnectDeadline = deadline
+                // Both Macs stop waiting at the end of the window, whoever has to call the other.
+                after(reconnectWindow) { session in
+                    guard session.generation == attempt, session.reconnectDeadline == deadline else { return }
+                    session.fail("The connection was lost and the other Mac did not come back.")
+                }
+            }
             state = .reconnecting
             if engine.role == .guest { scheduleReconnect() }
         } else if engine.isReady {
@@ -265,10 +512,6 @@ public final class LANSession {
         let attempt = generation
         after(1) { session in
             guard session.generation == attempt, session.state == .reconnecting, session.connection == nil, let endpoint = session.joinedEndpoint else { return }
-            if let lost = session.lostAt, Date().timeIntervalSince(lost) > session.reconnectWindow {
-                session.fail("The connection was lost and the other Mac did not come back.")
-                return
-            }
             session.open(endpoint)
         }
     }
@@ -304,8 +547,7 @@ public final class LANSession {
             case .latency(let value): latency = value
             case .opponentLeft:
                 onEvent?(event)
-                stopNetwork()
-                state = .failed("The other player left the match.")
+                fail("The other player left the match.")
                 return
             case .incompatible:
                 onEvent?(event)
@@ -328,7 +570,7 @@ public final class LANSession {
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, let connection = self.connection else { return }
-                if Date().timeIntervalSince(self.lastHeard) > 8 { self.dropped(connection) } else { self.send(.ping(Date().timeIntervalSince1970)) }
+                if Date().timeIntervalSince(self.lastHeard) > self.silenceLimit { self.dropped(connection) } else { self.send(.ping(Date().timeIntervalSince1970)) }
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -366,15 +608,27 @@ public final class LANSession {
         stopNetwork()
         engine = nil
         code = nil
+        salt = nil
+        offer = nil
         state = .idle
     }
 
     /// Cuts the connection without a goodbye. Used by tests to stand in for a network failure.
     func simulateDrop() { if let connection { dropped(connection) } }
 
+    /// Disappears without a goodbye and never comes back, like a Mac that lost its power. Used by tests.
+    func vanish() {
+        stopNetwork()
+        engine = nil
+        state = .idle
+    }
+
     private func fail(_ message: String) {
         stopNetwork()
         engine = nil
+        code = nil
+        salt = nil
+        offer = nil
         state = .failed(message)
     }
 
@@ -392,7 +646,13 @@ public final class LANSession {
         attempting = nil
         joinedEndpoint = nil
         latency = nil
-        lostAt = nil
+        reconnectDeadline = nil
+        refused = []
+        isJoinClockRunning = false
+        pending.forEach { $0.cancel() }
+        pending = []
+        lockedUntil = nil
+        isAdvertised = false
         port = nil
     }
 

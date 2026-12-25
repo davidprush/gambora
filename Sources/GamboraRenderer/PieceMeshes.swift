@@ -5,14 +5,15 @@ import simd
 /// Procedural Staunton pieces. One unit is one board square; every piece stands on y = 0 and the knight faces +x.
 enum PieceMeshes {
     /// Built once, in parallel, the first time any renderer needs them.
-    static let all = make(light: false)
-    static let light = make(light: true)
+    static let all = make(.fine)
+    static let middle = make(.middle)
+    static let light = make(.light)
 
-    private static func make(light: Bool) -> [MeshData] {
+    private static func make(_ level: MeshDetail) -> [MeshData] {
         nonisolated(unsafe) var result = [MeshData](repeating: MeshData(), count: PieceKind.allCases.count)
         let lock = NSLock()
         DispatchQueue.concurrentPerform(iterations: result.count) { i in
-            let mesh = MeshDetail.$isLight.withValue(light) { build(PieceKind(rawValue: i)!) }
+            let mesh = MeshDetail.$level.withValue(level) { build(PieceKind(rawValue: i)!) }
             lock.withLock { result[i] = mesh }
         }
         return result
@@ -78,8 +79,9 @@ enum PieceMeshes {
         p.line(0.250, 0.760)
         p.line(0, 0.760)
         var mesh = p.revolved()
-        // Turret with a bored centre and six battlements.
-        mesh.append(SurfaceNets.mesh(low: Vec3(-0.30, 0.70, -0.30), high: Vec3(0.30, 1.05, 0.30), cell: 0.0085) { q in
+        // Turret with a bored centre and six battlements. Its narrow gaps need small cells even in the light mesh.
+        let cell: Float = MeshDetail.level == .light ? 0.0064 : MeshDetail.level == .middle ? 0.0074 : 0.0085
+        mesh.append(SurfaceNets.mesh(low: Vec3(-0.30, 0.70, -0.30), high: Vec3(0.30, 1.05, 0.30), cell: cell) { q in
             var d = Shape.cylinder(q, radius: 0.262, from: 0.735, to: 1.018, round: 0.014)
             d = Shape.cut(d, Shape.cylinder(q, radius: 0.182, from: 0.885, to: 1.2, round: 0.010), 0.012)
             let angle = atan2(q.z, q.x), sector = Float.pi / 3
@@ -137,7 +139,7 @@ enum PieceMeshes {
         p.ball(centre: 1.420, radius: 0.046, steps: 16)
         var mesh = p.revolved()
         // Coronet: nine points that rise out of the rim, each with a pearl.
-        mesh.append(SurfaceNets.mesh(low: Vec3(-0.27, 1.18, -0.27), high: Vec3(0.27, 1.37, 0.27), cell: 0.0075) { q in
+        mesh.append(SurfaceNets.mesh(low: Vec3(-0.27, 1.18, -0.27), high: Vec3(0.27, 1.37, 0.27), cell: 0.0075, accent: 1) { q in
             let angle = atan2(q.z, q.x), sector = 2 * Float.pi / 9
             let local = angle - (angle / sector).rounded() * sector
             let radius = simd_length(Vec2(q.x, q.z))

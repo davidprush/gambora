@@ -52,7 +52,7 @@ public enum Framing {
 
 /// The match rules both Macs run. It has no sockets, so every path can be tested directly.
 public struct MatchEngine: Sendable {
-    public static let version = 1
+    public static let version = 2
 
     public enum Role: String, Sendable { case host, guest }
 

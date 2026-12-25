@@ -1,3 +1,4 @@
+import dnssd
 import Network
 import XCTest
 @testable import GamboraCore
@@ -5,21 +6,21 @@ import XCTest
 
 final class MatchCodeTests: XCTestCase {
     func testParsing() {
-        for text in ["GMB-4829", "gmb-4829", " GMB4829\n", "4829", "gambora://join/GMB-4829", "GAMBORA://join/gmb-4829"] {
-            XCTAssertEqual(MatchCode(text)?.description, "GMB-4829", text)
+        for text in ["GMB-4829KX", "gmb-4829kx", " GMB4829KX\n", "4829KX", "gambora://join/GMB-4829KX", "GAMBORA://join/gmb-4829kx"] {
+            XCTAssertEqual(MatchCode(text)?.description, "GMB-4829KX", text)
         }
-        for text in ["", "GMB-", "GMB-482", "GMB-48291", "GMB-48 9", "KST-4829", "gambora://join", "gambora://open/GMB-4829", "GMB-48é9"] {
+        for text in ["", "GMB-", "GMB-4829", "GMB-48295", "GMB-4829KX7", "GMB-482 KX", "GMB-4829K0", "KST-4829KX", "gambora://join", "gambora://open/GMB-4829KX", "GMB-48é9KX"] {
             XCTAssertNil(MatchCode(text), text)
         }
     }
 
     func testDeepLink() {
-        let code = MatchCode("GMB-4829")!
-        XCTAssertEqual(code.link.absoluteString, "gambora://join/GMB-4829")
+        let code = MatchCode("GMB-4829KX")!
+        XCTAssertEqual(code.link.absoluteString, "gambora://join/GMB-4829KX")
         XCTAssertEqual(DeepLink.parse(code.link), code)
-        XCTAssertNil(DeepLink.parse(URL(string: "https://join/GMB-4829")!))
-        XCTAssertNil(DeepLink.parse(URL(string: "gambora://join/GMB-4829/extra")!))
-        XCTAssertTrue(DeepLink.inviteText(code).contains("gambora://join/GMB-4829"))
+        XCTAssertNil(DeepLink.parse(URL(string: "https://join/GMB-4829KX")!))
+        XCTAssertNil(DeepLink.parse(URL(string: "gambora://join/GMB-4829KX/extra")!))
+        XCTAssertTrue(DeepLink.inviteText(code).contains("gambora://join/GMB-4829KX"))
     }
 
     func testRandomCodesAreValidAndVaried() {
@@ -28,10 +29,28 @@ final class MatchCodeTests: XCTestCase {
         for code in codes { XCTAssertEqual(MatchCode(code.description), code) }
     }
 
-    func testKeyDependsOnCode() {
-        XCTAssertEqual(MatchCode("4829")!.preSharedKey().count, 32)
-        XCTAssertEqual(MatchCode("4829")!.preSharedKey(), MatchCode("GMB-4829")!.preSharedKey())
-        XCTAssertNotEqual(MatchCode("4829")!.preSharedKey(), MatchCode("4828")!.preSharedKey())
+    func testCodeHasSixCharactersAndABareSuffixMayStartWithThePrefix() {
+        XCTAssertEqual(MatchCode.random().description.count, 10)
+        XCTAssertEqual(MatchCode("GMB234")?.description, "GMB-GMB234")
+        XCTAssertEqual(MatchCode("GMB-GMB234")?.description, "GMB-GMB234")
+    }
+
+    func testKeyDependsOnCodeAndSalt() {
+        let salt = MatchSalt.random(), code = MatchCode("4829KX")!
+        let start = Date()
+        XCTAssertEqual(code.preSharedKey(salt: salt).count, 32)
+        print(String(format: "Key derivation: %.0f ms", Date().timeIntervalSince(start) * 1000))
+        XCTAssertEqual(code.preSharedKey(salt: salt), MatchCode("GMB-4829KX")!.preSharedKey(salt: salt))
+        XCTAssertNotEqual(code.preSharedKey(salt: salt), MatchCode("4829KY")!.preSharedKey(salt: salt))
+        XCTAssertNotEqual(code.preSharedKey(salt: salt), code.preSharedKey(salt: .random()), "The same code has another key in another match")
+    }
+
+    func testSaltRoundTrip() {
+        let salt = MatchSalt.random()
+        XCTAssertEqual(salt.data.count, 16)
+        XCTAssertEqual(MatchSalt(salt.hex), salt)
+        XCTAssertNotEqual(MatchSalt.random(), salt)
+        for text in ["", "00", String(repeating: "g", count: 32), String(repeating: "+1", count: 16), salt.hex + "00"] { XCTAssertNil(MatchSalt(text), text) }
     }
 }
 
@@ -159,12 +178,14 @@ final class LANSessionTests: XCTestCase {
         XCTAssertTrue(done(), what, file: file, line: line)
     }
 
+    private func local(_ host: LANSession) -> NWEndpoint { .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: host.port ?? 1)!) }
+
     private func connect(side: Side = .white) async -> (LANSession, LANSession) {
         let host = LANSession(), guest = LANSession()
-        host.host(code: MatchCode("GMB-4829")!, name: "Rowan", side: side, advertise: false)
+        host.host(code: MatchCode("GMB-4829KX")!, name: "Rowan", side: side, advertise: false)
         await eventually("listener ready") { host.port != nil }
-        guest.join(code: MatchCode("GMB-4829")!, name: "Mira",
-                   endpoint: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: host.port ?? 1)!))
+        guest.join(code: MatchCode("GMB-4829KX")!, name: "Mira",
+                   endpoint: local(host), salt: host.salt!)
         await eventually("both connected") { host.state == .connected && guest.state == .connected }
         return (host, guest)
     }
@@ -205,26 +226,127 @@ final class LANSessionTests: XCTestCase {
 
     func testWrongCodeCannotJoin() async {
         let host = LANSession(), guest = LANSession()
-        host.host(code: MatchCode("GMB-4829")!, name: "Rowan", side: .white, advertise: false)
+        host.host(code: MatchCode("GMB-4829KX")!, name: "Rowan", side: .white, advertise: false)
         await eventually("listener ready") { host.port != nil }
         guest.joinTimeout = 2
-        guest.join(code: MatchCode("GMB-4828")!, name: "Mira",
-                   endpoint: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: host.port ?? 1)!))
+        guest.join(code: MatchCode("GMB-4829KY")!, name: "Mira",
+                   endpoint: local(host), salt: host.salt!)
         await eventually("join fails") { if case .failed = guest.state { return true } else { return false } }
         XCTAssertEqual(host.state, .hosting)
         XCTAssertNil(guest.engine)
         host.leave()
     }
 
+    func testWrongCodesChangeTheCodeOfAnOpenMatch() async {
+        let host = LANSession(), code = MatchCode("GMB-4829KX")!
+        host.host(code: code, name: "Rowan", side: .white, advertise: false)
+        await eventually("listener ready") { host.port != nil }
+        let salt = host.salt
+        for attempt in 1...LANSession.attemptLimit {
+            let guest = LANSession()
+            await eventually("listener ready") { host.port != nil }
+            guest.join(code: MatchCode("GMB-22222" + String(attempt + 1))!, name: "Mira", endpoint: local(host), salt: salt!)
+            await eventually("attempt \(attempt) is refused") { if case .failed = guest.state { return true } else { return false } }
+            if attempt < LANSession.attemptLimit {
+                await eventually("attempt \(attempt) is counted") { host.wrongAttempts == attempt }
+                XCTAssertEqual(host.code, code)
+            }
+        }
+        await eventually("the code changes") { host.codeChanges == 1 && host.port != nil }
+        XCTAssertNotEqual(host.code, code)
+        XCTAssertNotEqual(host.salt, salt)
+        XCTAssertEqual(host.wrongAttempts, 0)
+        XCTAssertEqual(host.state, .hosting)
+        // The old code is worthless, and the new one works.
+        let late = LANSession(), guest = LANSession()
+        late.join(code: code, name: "Mira", endpoint: local(host), salt: host.salt!)
+        await eventually("old code is refused") { if case .failed = late.state { return true } else { return false } }
+        guest.join(code: host.code!, name: "Mira", endpoint: local(host), salt: host.salt!)
+        await eventually("new code connects") { host.state == .connected && guest.state == .connected }
+        guest.leave()
+        host.leave()
+    }
+
+    func testWrongCodesDuringAMatchPauseNewCallers() async {
+        let (host, guest) = await connect()
+        for _ in 0..<LANSession.attemptLimit { host.noteWrongCode() }
+        XCTAssertEqual(host.state, .connected, "The running match is not disturbed")
+        XCTAssertEqual(host.codeChanges, 0)
+        XCTAssertEqual(host.code, MatchCode("GMB-4829KX"))
+        XCTAssertTrue(host.isLockedOut)
+        XCTAssertTrue(host.play(host.engine!.game.position.move(uci: "e2e4")!))
+        await eventually("move arrives") { guest.engine?.game.moves.count == 1 }
+        host.leave()
+        guest.leave()
+    }
+
+    func testDeniedPermissionIsReportedAndTheJoinClockWaits() async throws {
+        let guest = LANSession()
+        guest.joinTimeout = 0.4
+        guest.usesBrowser = false
+        let denied = NWError.dns(-65_570)
+        guest.join(code: MatchCode("GMB-4829KX")!, name: "Mira")
+        guest.networkAnswered(-65_570)
+        XCTAssertEqual(guest.problem, .denied)
+        guest.browserStateChanged(.waiting(.posix(.ENETDOWN)))
+        if case .other = guest.problem {} else { XCTFail("Another network fault is not a permission problem") }
+        guest.browserStateChanged(.waiting(denied))
+        try await Task.sleep(nanoseconds: 700_000_000)
+        XCTAssertEqual(guest.state, .joining, "Time spent on the macOS question does not count")
+        XCTAssertEqual(guest.problem, .denied)
+        guest.browserStateChanged(.ready)
+        XCTAssertEqual(guest.problem, .denied, "A browser reports ready even without permission")
+        guest.networkAnswered(nil)
+        XCTAssertNil(guest.problem)
+        await eventually("the join runs out of time") { if case .failed = guest.state { return true } else { return false } }
+        guest.stopBrowsing()
+
+        let host = LANSession()
+        host.host(name: "Rowan", side: .white, advertise: false)
+        host.hostStateChanged(.waiting(denied))
+        XCTAssertEqual(host.problem, .denied)
+        XCTAssertEqual(host.state, .hosting, "The match opens by itself once access is allowed")
+        host.hostStateChanged(.failed(denied))
+        XCTAssertEqual(host.problem, .denied)
+        if case .failed = host.state {} else { XCTFail("A failed listener ends hosting") }
+        host.leave()
+    }
+
+    func testProbeFindsAnOpenNetwork() async {
+        let probe = NetworkProbe()
+        var answers = [DNSServiceErrorType?]()
+        probe.ask { answers.append($0) }
+        await eventually("the network answers", within: 6) { !answers.isEmpty }
+        XCTAssertEqual(answers, [nil])
+        probe.cancel()
+    }
+
+    /// Both roles stop waiting when the window ends, so neither board stays frozen.
+    func testLostConnectionEndsForBothPlayers() async {
+        for role in [MatchEngine.Role.host, .guest] {
+            let (host, guest) = await connect()
+            let (stays, goes) = role == .host ? (host, guest) : (guest, host)
+            stays.reconnectWindow = 1
+            goes.vanish()
+            await eventually("the loss is noticed") { stays.state == .reconnecting }
+            XCTAssertNotNil(stays.reconnectDeadline)
+            await eventually("the wait ends") { if case .failed = stays.state { return true } else { return false } }
+            XCTAssertNil(stays.reconnectDeadline)
+            stays.leave()
+        }
+    }
+
     func testBonjourDiscoveryAndJoinByCode() async throws {
         let name = "Gambora Test \(UInt32.random(in: 1000...9999))"
         let host = LANSession(), guest = LANSession()
-        host.host(code: MatchCode("GMB-7K3P")!, name: name, side: .white)
+        host.host(code: MatchCode("GMB-7K3PWQ")!, name: name, side: .white)
         guest.startBrowsing()
         await eventually("service is discovered", within: 10) { guest.nearby.contains { $0.name == name } }
         XCTAssertEqual(guest.nearby.first { $0.name == name }?.guestSide, .black)
+        XCTAssertEqual(guest.nearby.first { $0.name == name }?.salt, host.salt, "The salt travels in the Bonjour record")
+        XCTAssertTrue(host.isAdvertised)
         guest.joinTimeout = 10
-        guest.join(code: MatchCode("GMB-7K3P")!, name: "Mira")
+        guest.join(code: MatchCode("GMB-7K3PWQ")!, name: "Mira")
         await eventually("joined through Bonjour", within: 12) { host.state == .connected && guest.state == .connected }
         host.leave()
         guest.leave()

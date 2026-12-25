@@ -12,9 +12,9 @@ public final class StopFlag: Sendable {
 
 public struct SearchSettings: Sendable {
     public var depth = 4
-    /// Work limit. Counting nodes instead of seconds keeps every result repeatable.
+    /// Work limit. Counting nodes instead of seconds keeps a result repeatable.
     public var nodeLimit = Int.max
-    /// Safety limit for slow machines.
+    /// Seconds the search may take. The best move of the deepest finished pass, or of the pass under way, is played.
     public var timeLimit: TimeInterval = .infinity
     public var iterative = true
     public var principalVariation = true

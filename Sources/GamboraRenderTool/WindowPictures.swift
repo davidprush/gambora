@@ -120,17 +120,29 @@ enum WindowPictures {
             let lan = try model(theme)
             lan.tab = .lan
             try window(RootView(model: lan), "window-lan-start-\(suffix)", theme)
-            lan.lan.host(code: MatchCode("GMB-4829")!, name: "Rowan", side: .white, minutes: 10, advertise: false)
-            lan.joinText = "gambora://join/GMB-4829"
+            lan.lan.host(code: MatchCode("GMB-4829KX")!, name: "Rowan", side: .white, minutes: 10, advertise: false)
             try window(RootView(model: lan), "window-lan-host-\(suffix)", theme)
             lan.lan.leave()
+            lan.lan.stage(problem: .denied)
+            try window(RootView(model: lan), "window-lan-permission-\(suffix)", theme)
+            lan.lan.stage(problem: nil)
+
+            let lost = try model(theme)
+            lost.stage(game: game, opponent: .lan, evaluation: (found.score, found.depth, nil), clocks: (522, 555), interruption: .left)
+            try window(RootView(model: lost), "window-opponent-left-\(suffix)", theme)
+            play.stage(game: game, evaluation: (found.score, found.depth, nil), clocks: (522, 555))
+            play.request(opponent: .computer, side: .white, minutes: 0)
+            try window(RootView(model: play), "window-confirm-\(suffix)", theme)
+            play.answer(.cancel)
+            play.beginMoveEntry()
+            try window(RootView(model: play), "window-enter-move-\(suffix)", theme)
 
             let replay = try model(theme)
             replay.tab = .replay
             let sample = replay.replay.games[0]
             let count = try sample.game().moves.count
             replay.replay.open(sample.id, ply: count / 2)
-            replay.replay.scrub(to: Double(captureIndex(try sample.game(), after: count / 2)) + 0.30)
+            replay.replay.jump(to: captureIndex(try sample.game(), after: count / 2) + 1)
             try window(RootView(model: replay), "window-replay-\(suffix)", theme)
             try window(RootView(model: replay), "window-replay-minimum-\(suffix)", theme, size: CGSize(width: 1100, height: 720))
 

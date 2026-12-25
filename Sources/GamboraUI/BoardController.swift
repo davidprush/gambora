@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import GamboraCore
 import GamboraRenderer
+import simd
 
 /// Loads the Metal renderer once, away from the main thread, and keeps the piece portraits.
 @MainActor
@@ -44,6 +45,9 @@ public final class RendererStore: ObservableObject {
     }
 }
 
+/// What a key does on a board that has the keyboard focus.
+public enum BoardKey: Sendable { case left, right, up, down, select, cancel }
+
 /// What one 3D board shows: a position or a move in flight, highlights, the camera and the look.
 @MainActor
 public final class BoardController: ObservableObject {
@@ -63,6 +67,8 @@ public final class BoardController: ObservableObject {
     public var arc: HintArc? { didSet { if arc != oldValue { invalidate() } } }
     public var arcLabel: String? { didSet { if arcLabel != oldValue { invalidate() } } }
     public var hovered: Square? { didSet { if hovered != oldValue { invalidate() } } }
+    /// Square chosen with the arrow keys.
+    public var cursor: Square? { didSet { if cursor != oldValue { invalidate() } } }
     public var style = RenderStyle() { didSet { if style != oldValue { invalidate() } } }
     public var camera = OrbitCamera()
     @Published public private(set) var preset = CameraPreset.white
@@ -73,6 +79,11 @@ public final class BoardController: ObservableObject {
     var onClick: ((OrbitCamera.Hit) -> Void)?
     /// Squares that react to the pointer.
     var isLive: ((Square) -> Bool)?
+    /// Returns false for a key the page does not use.
+    var onKey: ((BoardKey) -> Bool)?
+    /// With Reduce Motion on, pieces and camera change at once. Tests set it.
+    public var reducesMotion: Bool?
+    var isStill: Bool { reducesMotion ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     /// Wakes the display link of the view that shows this board.
     var wake: (() -> Void)?
 
@@ -93,6 +104,10 @@ public final class BoardController: ObservableObject {
     /// Plays a move from the shown position. Returns the seconds it takes.
     @discardableResult
     public func animate(_ move: Move, from before: Position) -> TimeInterval {
+        guard !isStill else {
+            show(before.making(move))
+            return 0
+        }
         let duration = before.piece(at: move.from).map { BoardScene.duration(move, piece: $0.kind) } ?? 0
         flight = Flight(before: before, move: move, start: ProcessInfo.processInfo.systemUptime, duration: duration)
         held = nil
@@ -104,7 +119,7 @@ public final class BoardController: ObservableObject {
     /// Shows a move part of the way along, for scrubbing.
     func hold(before: Position, move: Move?, progress: Double) {
         flight = nil
-        held = move.map { (before, $0, progress) }
+        held = move.map { (before, $0, isStill ? (progress < 0.5 ? 0 : 1) : progress) }
         position = before
         invalidate()
     }
@@ -128,6 +143,7 @@ public final class BoardController: ObservableObject {
             scene = BoardScene(position)
         }
         scene.marks = marks
+        if let cursor { scene.mark(cursor, .cursor) }
         if let hovered, isLive?(hovered) == true { scene.mark(hovered, .pointer) }
         scene.arc = arc
         return (scene, moving)
@@ -136,7 +152,7 @@ public final class BoardController: ObservableObject {
     // MARK: Camera
 
     public func select(_ preset: CameraPreset, animated: Bool = true) {
-        camera.select(preset, blackAtBottom: blackAtBottom, animated: animated)
+        camera.select(preset, blackAtBottom: blackAtBottom, animated: animated && !isStill)
         self.preset = preset
         invalidate()
     }
@@ -151,6 +167,36 @@ public final class BoardController: ObservableObject {
     }
 
     public func flip() { face(blackAtBottom ? .white : .black) }
+
+    /// The square next to another one as the player sees the board.
+    func next(_ square: Square, _ key: BoardKey) -> Square {
+        let turn = blackAtBottom ? -1 : 1
+        let file = Squares.file(square) + (key == .right ? turn : key == .left ? -turn : 0)
+        let rank = Squares.rank(square) + (key == .up ? turn : key == .down ? -turn : 0)
+        return Squares.at(file: min(max(file, 0), 7), rank: min(max(rank, 0), 7))
+    }
+
+    /// A square in words for VoiceOver, such as "e4, white pawn, can be captured".
+    public func describe(_ square: Square) -> String {
+        var parts = [Squares.name(square), position.piece(at: square).map { "\($0.side.name.lowercased()) \($0.kind.name.lowercased())" } ?? "empty"]
+        let mark = marks[square] ?? []
+        if mark.contains(.selected) { parts.append("selected") }
+        if mark.contains(.move) { parts.append("legal move") }
+        if mark.contains(.capture) { parts.append("can be captured") }
+        if mark.contains(.check) { parts.append("in check") }
+        if mark.contains(.hint) { parts.append("hint") }
+        if mark.contains(.lastMove) { parts.append("last move") }
+        return parts.joined(separator: ", ")
+    }
+
+    /// Where a square lies in a view of the given size, with a top-left origin.
+    func frame(of square: Square, in size: CGSize) -> CGRect {
+        let c = BoardGeometry.centre(square), corners = [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)]
+        let points = corners.compactMap { place(c + SIMD3(Float($0.0), 0, Float($0.1)), in: size) }
+        guard points.count == 4 else { return .zero }
+        let xs = points.map(\.x), ys = points.map(\.y)
+        return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+    }
 
     func noteFreeOrbit() { if preset != camera.preset { preset = camera.preset } }
 

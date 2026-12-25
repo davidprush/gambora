@@ -46,7 +46,27 @@ private struct RootContent: View {
             Divider().overlay(palette.border)
             page.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .disabled(model.question != nil)
+        .overlay { if let question = model.question { confirmation(question) } }
         .sheet(isPresented: $model.showsNewGame) { NewGameSheet(model: model, settings: settings) }
+    }
+
+    private func confirmation(_ question: Question) -> some View {
+        ZStack {
+            Color.black.opacity(palette.isDark ? 0.45 : 0.25).contentShape(Rectangle()).onTapGesture { model.answer(.cancel) }
+            Dialog {
+                Text(question.title).font(.system(size: 18, weight: .bold))
+                Text(question.detail).font(.system(size: 13)).foregroundStyle(palette.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                if let save = question.save {
+                    Button(save) { model.answer(.save) }.buttonStyle(.app(.primary, wide: true)).keyboardShortcut(.defaultAction)
+                }
+                HStack(spacing: 10) {
+                    Button("Keep Playing") { model.answer(.cancel) }.buttonStyle(.app(.plain, wide: true)).keyboardShortcut(.cancelAction)
+                    Button(question.confirm) { model.answer(.discard) }.buttonStyle(.app(.danger, wide: true))
+                }
+            }
+            .accessibilityAddTraits(.isModal)
+        }
     }
 
     @ViewBuilder private var page: some View {
@@ -97,7 +117,7 @@ private struct NewGameForm: View {
             }
             row("Clock") { Choices(values: [(0, "None"), (5, "5 min"), (10, "10 min"), (15, "15 min"), (30, "30 min")], selection: $settings.values.clockMinutes, label: "Clock") }
             if model.opponent == .lan, model.lan.engine != nil, !model.game.isOver {
-                Text("Starting a new game leaves the LAN match.").font(.system(size: 12)).foregroundStyle(palette.red)
+                Text("Starting a new game ends the LAN match.").font(.system(size: 12)).foregroundStyle(palette.red)
             }
             HStack {
                 Spacer()
@@ -105,8 +125,7 @@ private struct NewGameForm: View {
                 Button("Start Game") {
                     let side: Side = colour == 2 ? (Bool.random() ? .white : .black) : colour == 1 ? .black : .white
                     model.showsNewGame = false
-                    model.start(opponent: opponent == 0 ? .computer : .local, side: opponent == 0 ? side : .white, minutes: settings.values.clockMinutes)
-                    model.tab = .play
+                    model.request(opponent: opponent == 0 ? .computer : .local, side: opponent == 0 ? side : .white, minutes: settings.values.clockMinutes)
                 }
                 .buttonStyle(.app(.primary)).keyboardShortcut(.defaultAction)
             }

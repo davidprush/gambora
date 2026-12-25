@@ -190,6 +190,45 @@ final class NotationTests: XCTestCase {
         XCTAssertEqual(parsed.result, "1/2-1/2")
     }
 
+    /// Threefold repetition and the 50-move rule must be claimed, so many recorded games play on past them.
+    func testPGNPlaysOnPastClaimableDraws() throws {
+        let shuffle = "1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8 5. Nf3 Nf6 6. Ng1 Ng8 "
+        let won = try PGN.parse("[Result \"1-0\"]\n\n" + shuffle + "7. e4 f6 8. d4 g5 9. Qh5# 1-0")
+        XCTAssertEqual(won.game.moves.count, 17)
+        XCTAssertEqual(won.game.outcome?.reason, .checkmate)
+        let resigned = try PGN.parse(shuffle + "7. e4 e5 0-1")
+        XCTAssertEqual(resigned.game.moves.count, 14)
+        XCTAssertEqual(resigned.result, "0-1")
+        XCTAssertEqual(resigned.game.outcome?.winner, .black)
+        XCTAssertEqual(try PGN.parse(shuffle + "7. e4 e5 *").result, "*")
+        XCTAssertNil(try PGN.parse(shuffle + "7. e4 e5 *").game.outcome)
+        XCTAssertEqual(try PGN.parse("1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8 1/2-1/2").game.outcome?.reason, .repetition)
+        // The result tag counts when the moves carry none.
+        XCTAssertEqual(try PGN.parse("[Result \"0-1\"]\n\n1. e4 e5").game.outcome?.winner, .black)
+
+        // The 50-move counter passes 100 half-moves and the game still goes on.
+        let late = try PGN.parse("[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/R7/4K3 w - - 98 80\"]\n\n80. Ra3 Kd8 81. Ra4 Kc7 82. Ra5 1-0")
+        XCTAssertEqual(late.game.moves.count, 5)
+        XCTAssertEqual(late.game.outcome?.winner, .white)
+        // A game played here still ends by itself.
+        var live = Game()
+        for san in ["Nf3", "Nf6", "Ng1", "Ng8", "Nf3", "Nf6", "Ng1", "Ng8"] { live.play(san: san) }
+        XCTAssertEqual(live.outcome?.reason, .repetition)
+    }
+
+    func testPGNInLatin1AndWithSeveralGames() throws {
+        let text = "[White \"Jos\u{E9} N\u{FA}\u{F1}ez\"]\n[Black \"J\u{FC}rgen\"]\n\n1. e4 e5 1-0\n\n[White \"Second\"]\n\n1. d4 d5 0-1\n"
+        let latin = try XCTUnwrap(text.data(using: .isoLatin1))
+        XCTAssertNil(String(data: latin, encoding: .utf8))
+        for data in [latin, Data(text.utf8), Data([0xEF, 0xBB, 0xBF]) + Data(text.utf8)] {
+            let parsed = try PGN.parse(PGN.text(data))
+            XCTAssertEqual(parsed.tag("White"), "Jos\u{E9} N\u{FA}\u{F1}ez")
+            XCTAssertEqual(parsed.game.moves.map(\.san), ["e4", "e5"])
+            XCTAssertTrue(parsed.hasMoreGames)
+        }
+        XCTAssertFalse(try PGN.parse("1. e4 e5 1-0\n").hasMoreGames)
+    }
+
     func testPGNWithCommentsVariationsAndFEN() throws {
         let text = """
         [Event "Demo"]

@@ -5,6 +5,8 @@ public struct PGNGame: Sendable {
     public var game: Game
     /// The result token written in the file: 1-0, 0-1, 1/2-1/2 or *.
     public var result: String
+    /// The text goes on with another game, which was not read.
+    public var hasMoreGames = false
 
     public func tag(_ name: String) -> String? { tags.first { $0.name == name }?.value }
 }
@@ -26,11 +28,18 @@ public enum PGNError: Error, Equatable, LocalizedError {
 }
 
 public enum PGN {
+    /// Reads a file's bytes. PGN files are often ISO-8859-1, so that is used when the bytes are not UTF-8.
+    public static func text(_ data: Data) -> String {
+        String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? String(decoding: data, as: UTF8.self)
+    }
+
     /// Reads the first game: tags, movetext, comments, NAGs and nested variations. Variations are skipped.
+    /// The recorded moves and result stand, even when the game went on past a draw that could have been claimed.
     public static func parse(_ text: String) throws -> PGNGame {
         var tags = [(name: String, value: String)]()
         var tokens = [String]()
-        let chars = Array(text)
+        var hasMore = false
+        let chars = Array(text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text)
         var i = 0
         var depth = 0
         var word = ""
@@ -42,7 +51,10 @@ public enum PGN {
             let c = chars[i]
             switch c {
             case "[" where depth == 0 && word.isEmpty:
-                if !tokens.isEmpty { break scan }
+                if !tokens.isEmpty {
+                    hasMore = true
+                    break scan
+                }
                 var name = "", value = ""
                 i += 1
                 while i < chars.count, chars[i] != "\"", chars[i] != "]" {
@@ -91,24 +103,26 @@ public enum PGN {
             start = parsed
         }
         var game = Game(start: start)
-        var result = "*"
-        for token in tokens {
-            if ["1-0", "0-1", "1/2-1/2", "*"].contains(token) {
+        let results = ["1-0", "0-1", "1/2-1/2", "*"]
+        var result = tags.first { $0.name == "Result" && results.contains($0.value) }?.value ?? "*"
+        for (index, token) in tokens.enumerated() {
+            if results.contains(token) {
                 result = token
+                hasMore = hasMore || index < tokens.count - 1
                 break
             }
             if token.hasPrefix("$") || token.allSatisfy({ $0.isNumber }) || token.allSatisfy({ "!?".contains($0) }) { continue }
-            guard game.play(san: token) else { throw PGNError.illegalMove(token, ply: game.moves.count) }
+            guard game.play(san: token, adjudicates: false) else { throw PGNError.illegalMove(token, ply: game.moves.count) }
         }
         if tags.isEmpty, game.moves.isEmpty { throw PGNError.empty }
         if game.outcome == nil, result != "*" {
             switch result {
             case "1-0": game.finish(.resignation, loser: .black)
             case "0-1": game.finish(.resignation, loser: .white)
-            default: game.finish(.agreement)
+            default: game.finish(game.drawReason ?? .agreement)
             }
         }
-        return PGNGame(tags: tags, game: game, result: result)
+        return PGNGame(tags: tags, game: game, result: result, hasMoreGames: hasMore)
     }
 
     public static func export(_ game: Game, tags extra: [(name: String, value: String)] = []) -> String {

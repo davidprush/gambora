@@ -13,11 +13,12 @@ public enum AITier: Int, CaseIterable, Codable, Sendable, Identifiable {
         case .casual: return "Alpha-beta pruning"
         case .club: return "Alpha-beta with move ordering"
         case .master: return "Principal variation and quiescence"
-        case .apex: return "Policy and value network, full search"
+        case .apex: return "Master search with evaluator-ordered moves"
         }
     }
 
-    public var badge: String { ["Depth 2", "Depth 3", "Depth 4", "Iterative PVS", "MLX Neural GPU"][rawValue - 1] }
+    /// Short label. Apex names the evaluator that really orders its moves on this Mac.
+    public func badge(usesGPU: Bool) -> String { ["Depth 2", "Depth 3", "Depth 4", "Iterative PVS", usesGPU ? "MLX GPU" : "CPU Evaluator"][rawValue - 1] }
 
     /// Design targets, not measured ratings.
     public var targetElo: Int { [600, 1000, 1400, 1900, 2400][rawValue - 1] }
@@ -25,24 +26,24 @@ public enum AITier: Int, CaseIterable, Codable, Sendable, Identifiable {
 
 public struct AIConfiguration: Sendable, Equatable {
     public var tier: AITier
-    /// Seconds per move for the Master and Apex tiers.
+    /// Seconds per move for the Master and Apex tiers. They search deeper and deeper until this time is up.
     public var thinkingTime: Double
     public var personality: Personality
     public var backend: BackendMode
     /// Changes the small evaluation spread of the first three tiers from game to game.
     public var seed: UInt64
+    /// Counts search work instead of time, which makes a move repeatable. Used by tests.
+    public var nodeLimit: Int?
 
     public init(tier: AITier = .club, thinkingTime: Double = 1.5, personality: Personality = .balanced,
-                backend: BackendMode = .automatic, seed: UInt64 = 0) {
+                backend: BackendMode = .automatic, seed: UInt64 = 0, nodeLimit: Int? = nil) {
         self.tier = tier
         self.thinkingTime = thinkingTime
         self.personality = personality
         self.backend = backend
         self.seed = seed
+        self.nodeLimit = nodeLimit
     }
-
-    /// Search work that stands for one second of thinking. It is fixed, so a move never depends on machine load.
-    public static let nodesPerSecond = 800_000
 
     public var settings: SearchSettings {
         var s = SearchSettings()
@@ -70,8 +71,7 @@ public struct AIConfiguration: Sendable, Equatable {
             s.spread = 6
         case .master, .apex:
             s.depth = 40
-            s.nodeLimit = Int(thinkingTime * Double(AIConfiguration.nodesPerSecond) * (tier == .apex ? 1 : 0.5))
-            s.timeLimit = thinkingTime * 4 + 2
+            if let nodeLimit { s.nodeLimit = nodeLimit } else { s.timeLimit = thinkingTime }
         }
         return s
     }
@@ -87,14 +87,19 @@ public final class ChessAI: @unchecked Sendable {
     public func chooseMove(_ position: Position, history: [UInt64] = [], configuration: AIConfiguration, stop: StopFlag? = nil) -> SearchResult? {
         lock.lock()
         defer { lock.unlock() }
-        var order = [Move]()
+        let started = Date()
+        var order = [Move](), settings = configuration.settings
         if configuration.tier == .apex {
             order = ChessAI.policyOrder(position, backend: Backends.make(configuration.backend))
         }
-        return searcher.search(position, history: history, settings: configuration.settings, rootOrder: order, stop: stop)
+        // A single legal move needs no thought.
+        if configuration.tier.rawValue >= AITier.master.rawValue, position.legalMoves().count == 1 { settings.depth = 1 }
+        // Ordering the moves is part of the thinking time.
+        settings.timeLimit = max(0.01, settings.timeLimit - Date().timeIntervalSince(started))
+        return searcher.search(position, history: history, settings: settings, rootOrder: order, stop: stop)
     }
 
-    /// Root moves ranked by the policy head. Falls back to the CPU evaluator if the GPU call fails.
+    /// Root moves ranked by the evaluator's score after each of them. Falls back to the CPU evaluator if the GPU call fails.
     static func policyOrder(_ position: Position, backend: any PolicyValueBackend) -> [Move] {
         let moves = position.legalMoves()
         guard let policy = (try? backend.policy(position, moves: moves)) ?? (try? CPUBackend().policy(position, moves: moves)) else { return moves }

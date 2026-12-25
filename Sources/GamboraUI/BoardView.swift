@@ -77,8 +77,8 @@ private struct LiveBoard: NSViewRepresentable {
     func updateNSView(_ view: BoardMetalView, context: Context) {
         context.coordinator.attach(view)
         controller.style = style
-        controller.camera.orbitInertia = Float(preferences.orbitInertia)
-        controller.camera.zoomInertia = Float(preferences.zoomInertia)
+        controller.camera.orbitInertia = controller.isStill ? 0 : Float(preferences.orbitInertia)
+        controller.camera.zoomInertia = controller.isStill ? 0 : Float(preferences.zoomInertia)
         view.preferredFramesPerSecond = preferences.proMotion ? 120 : 60
         view.wake()
     }
@@ -132,6 +132,27 @@ private struct LiveBoard: NSViewRepresentable {
             label.setFrameOrigin(CGPoint(x: 9, y: (24 - label.frame.height) / 2))
             badge.frame = CGRect(x: at.x - box.width / 2, y: size.height - at.y - box.height / 2, width: box.width, height: box.height)
             badge.isHidden = false
+        }
+
+        func pressed(_ key: BoardMetalView.Key) -> Bool {
+            switch key {
+            case .left: return controller.onKey?(.left) ?? false
+            case .right: return controller.onKey?(.right) ?? false
+            case .up: return controller.onKey?(.up) ?? false
+            case .down: return controller.onKey?(.down) ?? false
+            case .select: return controller.onKey?(.select) ?? false
+            case .cancel: return controller.onKey?(.cancel) ?? false
+            }
+        }
+
+        func describe(_ square: Square) -> String { controller.describe(square) }
+        func frame(of square: Square, size: CGSize) -> CGRect { controller.frame(of: square, in: size) }
+
+        func activate(_ square: Square) {
+            var hit = OrbitCamera.Hit()
+            hit.board = square
+            if controller.position.piece(at: square) != nil { hit.piece = square }
+            controller.onClick?(hit)
         }
 
         func clicked(at point: CGPoint, size: CGSize) { controller.onClick?(controller.pick(point, in: size)) }

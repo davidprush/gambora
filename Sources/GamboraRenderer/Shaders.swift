@@ -121,7 +121,7 @@ static float3 brdf(Surface s, float3 n, float3 v, float3 l, float3 f0) {
     return diffuse * mix(float3(nl), float3(wrapped), s.warmth) + fresnel * min(ggx * geometry, 12.0) * nl;
 }
 
-static float shadowAt(constant Frame &frame, depth2d<float> map, float3 world, float3 n, float2 pixel) {
+static float shadowAt(constant Frame &frame, depth2d<float> map, float3 world, float3 n, float2 pixel, float share) {
     constexpr sampler compare(coord::normalized, filter::linear, address::clamp_to_edge, compare_func::less_equal);
     constexpr sampler plain(coord::normalized, filter::nearest, address::clamp_to_edge);
     float facing = dot(n, frame.light.xyz);
@@ -130,17 +130,18 @@ static float shadowAt(constant Frame &frame, depth2d<float> map, float3 world, f
     float4 p = frame.lightViewProjection * float4(world + n * (0.012 + 0.022 * slope), 1);
     float2 uv = p.xy * float2(0.5, -0.5) + 0.5;
     if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
-    int taps = int(frame.light.w);
+    int taps = int(frame.light.w * share);
     float turn = 6.2832 * fract(52.9829189 * fract(dot(floor(pixel), float2(0.06711056, 0.00583715))));
     // Look for what blocks the light, then blur more the further away it is.
     float blockers = 0.0, depth = 0.0;
-    for (int i = 0; i < 8; i++) {
-        float r = sqrt((float(i) + 0.5) / 8.0) * 0.016, a = float(i) * 2.399963 + turn;
+    int looks = share < 1.0 ? 6 : 8;
+    for (int i = 0; i < looks; i++) {
+        float r = sqrt((float(i) + 0.5) / float(looks)) * 0.016, a = float(i) * 2.399963 + turn;
         float z = map.sample(plain, uv + float2(cos(a), sin(a)) * r);
         if (z < p.z - 0.0008) { blockers += 1.0; depth += z; }
     }
     if (blockers < 0.5) return 1.0;
-    if (blockers > 7.5) return 0.0;
+    if (blockers > float(looks) - 0.5) return 0.0;
     float gap = max(p.z - depth / blockers, 0.0);
     float radius = clamp(0.0011 + gap * 0.085, 0.0014, 0.0125);
     float lit = 0.0;
@@ -173,7 +174,7 @@ static Surface material(Volume volume, int id, float3 local, float side) {
     switch (id) {
     case 0: {                                   // ivory
         float grain = fbm(volume, local * float3(9.0, 2.2, 9.0) + 3.0, 3);
-        s.albedo = mix(float3(0.72, 0.625, 0.475), float3(0.83, 0.76, 0.625), grain);
+        s.albedo = mix(float3(0.63, 0.525, 0.365), float3(0.755, 0.665, 0.505), grain);
         s.roughness = 0.27; s.warmth = 1.0;
         break;
     }
@@ -206,6 +207,9 @@ static Surface material(Volume volume, int id, float3 local, float side) {
     }
     case 7:                                     // silver
         s.albedo = float3(0.86, 0.87, 0.89); s.roughness = 0.22; s.metal = 1.0;
+        break;
+    case 8:                                     // warm gold on ivory
+        s.albedo = float3(0.83, 0.52, 0.17); s.roughness = 0.30; s.metal = 1.0;
         break;
     default:                                    // glowing marker
         s.albedo = float3(1.0); s.roughness = 0.5;
@@ -242,7 +246,7 @@ fragment float4 pieceFragment(PieceOut in [[stage_in]], constant Frame &frame [[
     Surface s = material(volume, id, in.local, in.info.w);
     // Close to the board less light arrives from below.
     float ambient = mix(0.42, 1.0, smoothstep(-0.02, 0.42, in.world.y + max(n.y, 0.0) * 0.12));
-    float shadow = shadowAt(frame, shadowMap, in.world, n, in.position.xy);
+    float shadow = shadowAt(frame, shadowMap, in.world, n, in.position.xy, 0.6);   // curved surfaces hide the coarser blur
     float3 color = shade(frame, s, n, v, shadow, ambient, 1.0);
     float alpha = in.info.z;
     if (s.clear > 0.5) {
@@ -258,6 +262,30 @@ fragment float4 pieceFragment(PieceOut in [[stage_in]], constant Frame &frame [[
     }
     float3 mapped = filmic(color);
     return float4(mapped * alpha, alpha);
+}
+
+// MARK: Marks behind pieces
+
+struct HiddenOut { float4 position [[position]]; float2 local; float capture [[flat]]; };
+
+vertex HiddenOut hiddenMarkVertex(uint vid [[vertex_id]], uint iid [[instance_id]], constant float4 *squares [[buffer(0)]], constant Frame &frame [[buffer(1)]]) {
+    HiddenOut out;
+    out.local = float2(vid & 1 ? 0.5 : -0.5, vid & 2 ? 0.5 : -0.5);
+    out.position = frame.viewProjection * float4(squares[iid].x + out.local.x, 0.006, squares[iid].z + out.local.y, 1);
+    out.capture = squares[iid].w;
+    return out;
+}
+
+fragment float4 hiddenMarkFragment(HiddenOut in [[stage_in]], constant Frame &frame [[buffer(1)]]) {
+    float r = length(in.local), px = max(fwidth(r), 0.0008);
+    if (in.capture > 0.5) {
+        float ring = 1.0 - smoothstep(0.028 - px, 0.028 + px, abs(r - 0.430));
+        float a = ring * 0.26;
+        return float4(frame.accents[2].rgb * a, a);
+    }
+    float dot = 1.0 - smoothstep(0.135 - px, 0.135 + px, r), halo = 1.0 - smoothstep(0.014 - px, 0.014 + px, abs(r - 0.190));
+    float a = max(dot * 0.62, halo * 0.85);
+    return float4(mix(frame.accents[1].rgb, float3(0.75, 0.93, 1.0), halo) * a, a);
 }
 
 // MARK: Shadow map
@@ -303,10 +331,16 @@ vertex TableOut tableVertex(uint vid [[vertex_id]], constant Frame &frame [[buff
 }
 
 fragment float4 tableFragment(TableOut in [[stage_in]], constant Frame &frame [[buffer(1)]]) {
-    float2 q = abs(in.world.xz - float2(0.28, -0.16)) - 4.55;
-    float outside = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
-    float dark = exp(-max(outside, 0.0) * 1.35) * mix(0.62, 0.36, frame.backdropInner.w);
-    return float4(0.0, 0.0, 0.0, dark);
+    float bright = frame.backdropInner.w;
+    // A wide soft shadow away from the light, and a tight dark line where the board touches the table.
+    float2 q = abs(in.world.xz - float2(0.34, -0.22)) - 4.50, c = abs(in.world.xz) - 4.66;
+    float wide = max(length(max(q, 0.0)) + min(max(q.x, q.y), 0.0), 0.0), close = max(length(max(c, 0.0)) + min(max(c.x, c.y), 0.0), 0.0);
+    float light = (1.0 - exp(-wide * 1.15) * mix(0.72, 0.46, bright)) * (1.0 - exp(-close * 6.5) * mix(0.80, 0.55, bright));
+    // The lamp lights a pool on the table that ends long before the table does.
+    float far = length(in.world.xz - float2(-1.2, 0.8)) / 15.0;
+    float pool = pow(saturate(1.0 - far * far), 2.0) * mix(0.60, 0.35, bright);
+    float3 table = mix(float3(0.030, 0.042, 0.070), float3(0.86, 0.89, 0.94), bright);
+    return float4(table * pool * light, 1.0 - light * (1.0 - pool));
 }
 
 // MARK: Board
@@ -342,6 +376,7 @@ fragment float4 boardFragment(BoardOut in [[stage_in]], constant Frame &frame [[
     float polish = 1.0;
     float3 glow = float3(0.0);
     float cover = 0.0;
+    float contact = 1.0;
 
     // Frame wood runs along each side, with mitred corners.
     bool along = abs(p.x) > abs(p.z);
@@ -393,6 +428,7 @@ fragment float4 boardFragment(BoardOut in [[stage_in]], constant Frame &frame [[
         uint flags = frame.marks[square >> 2][square & 3];
         if (flags != 0u) {
             float r = length(local), strong = frame.options.w;
+            if (flags & 256u) contact = 1.0 - 0.62 * exp(-max(r - 0.30, 0.0) * 13.0);   // a piece stands here
             float insideSquare = smoothstep(0.0, 0.02 + px, seam - 0.006);
             if (flags & 8u) {               // last move
                 float3 c = frame.accents[3].rgb;
@@ -437,6 +473,11 @@ fragment float4 boardFragment(BoardOut in [[stage_in]], constant Frame &frame [[
                 float line = smoothstep(0.045, 0.030, seam) * insideSquare;
                 glow += float3(0.75, 0.85, 1.0) * line * 0.38 * strong;
             }
+            if (flags & 128u) {             // keyboard cursor
+                float line = band(abs(seam - 0.045), 0.022, px) * step(0.22, min(abs(local.x), abs(local.y)));
+                glow += float3(1.0, 0.93, 0.70) * line * 1.1;
+                cover = max(cover, line);
+            }
         }
     } else if (n.y > 0.5) {
         // Metal inlay around the playing field.
@@ -446,7 +487,7 @@ fragment float4 boardFragment(BoardOut in [[stage_in]], constant Frame &frame [[
         s.metal = inlay; s.roughness = mix(s.roughness, 0.28, inlay);
 
         if (frame.options.x > 0.5) {
-            // Files on the near and far sides, ranks on the left and right, each upright for the player who sits there.
+            // Files on the near and far sides, ranks on the left and right, all upright for whoever looks at the board.
             constexpr sampler smooth(coord::normalized, filter::linear, mip_filter::linear, address::clamp_to_zero);
             bool files = abs(p.z) > abs(p.x);
             float2 at = files ? float2(p.x, p.z) : float2(p.z, p.x);
@@ -458,11 +499,11 @@ fragment float4 boardFragment(BoardOut in [[stage_in]], constant Frame &frame [[
                 bool flip;
                 if (files) {
                     glyph = int(index);
-                    flip = p.z < 0.0;
+                    flip = frame.camera.z < 0.0;
                     uv = float2(g.x, p.z > 0.0 ? g.y : -g.y);
                 } else {
                     glyph = 8 + 7 - int(index);
-                    flip = frame.options.y > 0.5;
+                    flip = frame.camera.z < 0.0;
                     uv = float2(p.x > 0.0 ? g.y : -g.y, g.x);
                 }
                 if (flip) uv = -uv;
@@ -479,8 +520,12 @@ fragment float4 boardFragment(BoardOut in [[stage_in]], constant Frame &frame [[
         }
     }
 
-    float shadow = shadowAt(frame, shadowMap, p, n, in.position.xy);
-    float3 color = shade(frame, s, n, v, shadow, 1.0, n.y > 0.9 ? 0.42 * mix(1.0, 0.22, pow(1.0 - saturate(dot(n, v)), 2.5)) : 0.8);
+    float shadow = shadowAt(frame, shadowMap, p, n, in.position.xy, 1.0);
+    // At low angles a polished board would show only glare, so its reflections fade and the squares stay readable.
+    float graze = 1.0 - saturate(dot(n, v));
+    float ambient = n.y > 0.5 ? contact : mix(0.30, 1.0, smoothstep(-0.46, -0.10, p.y));
+    float3 color = shade(frame, s, n, v, shadow, ambient, n.y > 0.9 ? 0.42 * mix(1.0, 0.07, pow(graze, 2.0)) : 0.8);
+    color *= mix(1.0, contact, 0.45);
     if (n.y > 0.9) {
         // Mirror image of the pieces, slightly blurred and stronger at low angles.
         constexpr sampler smooth(coord::normalized, filter::linear, address::clamp_to_edge);
@@ -489,7 +534,7 @@ fragment float4 boardFragment(BoardOut in [[stage_in]], constant Frame &frame [[
         float4 image = mirror.sample(smooth, uv) * 0.28;
         image += mirror.sample(smooth, uv + blur * float2(1.0, 0.5)) * 0.18 + mirror.sample(smooth, uv - blur * float2(1.0, 0.5)) * 0.18;
         image += mirror.sample(smooth, uv + blur * float2(-0.6, 1.2)) * 0.18 + mirror.sample(smooth, uv - blur * float2(-0.6, 1.2)) * 0.18;
-        float fresnel = 0.13 + 0.62 * pow(1.0 - saturate(dot(n, v)), 4.0);
+        float fresnel = 0.13 + 0.26 * pow(graze, 4.0);
         float amount = saturate(fresnel * polish) * frame.viewport.z * (1.0 - cover);
         float3 sky = studio(reflect(-v, n), s.roughness, frame.backdropInner.w) * 0.25;
         color = mix(color, color * (1.0 - image.a * amount) + image.rgb * amount * 1.05, 1.0) - sky * amount * image.a * 0.3;

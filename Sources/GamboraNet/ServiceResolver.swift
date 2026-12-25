@@ -6,7 +6,7 @@ import Network
 /// address, while the same connection to a service endpoint can stay in its preparing state on recent macOS.
 @MainActor
 final class ServiceResolver {
-    private var reference: DNSServiceRef?
+    nonisolated(unsafe) private var reference: DNSServiceRef?
     private var completion: ((NWEndpoint) -> Void)?
 
     /// Calls back once on the main queue, or never when the service has gone.
@@ -32,6 +32,9 @@ final class ServiceResolver {
         guard status == kDNSServiceErr_NoError, let reference else { return cancel() }
         DNSServiceSetDispatchQueue(reference, .main)
     }
+
+    /// The session that owns this object lives and ends on the main queue, where the callbacks arrive too.
+    deinit { if let reference { DNSServiceRefDeallocate(reference) } }
 
     func cancel() {
         completion = nil

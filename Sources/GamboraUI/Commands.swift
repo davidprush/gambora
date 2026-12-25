@@ -44,9 +44,10 @@ public struct GamboraCommands: Commands {
             Button("New Game…") { model.showsNewGame = true }.keyboardShortcut("n")
             Button("Undo Move") { model.tab = .play; model.undo() }.keyboardShortcut("u").disabled(!model.canUndo)
             Button(model.hint == nil ? "Hint" : "Hide Hint") { model.tab = .play; model.requestHint() }.keyboardShortcut("h", modifiers: [.command, .shift]).disabled(!model.canHint)
+            Button("Enter Move…") { model.beginMoveEntry() }.keyboardShortcut("k").disabled(!model.isPlayersTurn)
             Divider()
             if model.opponent == .lan { Button("Offer Draw") { model.offerDraw() }.disabled(model.game.isOver) }
-            Button("Resign") { model.resign() }.disabled(model.game.isOver || model.game.moves.isEmpty)
+            Button("Resign…") { model.requestResign() }.disabled(model.game.isOver || model.game.moves.isEmpty)
             Divider()
             Button("Copy Position (FEN)") { copy(model.game.position.fen) }
             Button("Copy Game (PGN)") { copy(PGN.export(model.game)) }.disabled(model.game.moves.isEmpty)
@@ -69,7 +70,7 @@ public struct GamboraCommands: Commands {
             ForEach(CameraPreset.allCases) { preset in
                 Button("\(preset.title) View") { shown.select(preset) }
                     .keyboardShortcut(KeyEquivalent(Character(String(preset.rawValue))), modifiers: [])
-                    .disabled(model.isTyping || model.showsNewGame || model.tab == .lan || model.tab == .ai)
+                    .disabled(model.isTyping || model.showsNewGame || model.question != nil || model.showsMoveEntry || model.tab == .lan || model.tab == .ai)
             }
             Divider()
             Button("Zoom In") { shown.camera.zoom(by: 1.2); shown.invalidate() }.keyboardShortcut("+")
@@ -95,10 +96,10 @@ public struct GamboraCommands: Commands {
     private var multiplayer: some Commands {
         CommandMenu("Multiplayer") {
             Button("Host LAN Match") { model.tab = .lan; model.hostMatch(side: .white, minutes: settings.values.clockMinutes) }.disabled(model.lan.engine != nil)
-            Button("Join with Code…") { model.tab = .lan }.keyboardShortcut("j")
+            Button("Join with Code…") { model.tab = .lan }.keyboardShortcut("j").disabled(model.lan.engine != nil)
             Button("Share Invite…") { if let code = model.lan.code { Invite.sheet(code, from: nil) } }.disabled(model.lan.engine?.role != .host)
             Divider()
-            Button("Leave Match") { model.leaveMatch() }.disabled(model.lan.engine == nil)
+            Button("Leave Match…") { model.requestLeave() }.disabled(model.lan.engine == nil)
         }
     }
 

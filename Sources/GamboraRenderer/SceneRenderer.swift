@@ -50,8 +50,13 @@ public final class SceneRenderer: @unchecked Sendable {
     /// Seconds the GPU spent on the last still picture.
     public private(set) var lastGPUTime = 0.0
     let queue: MTLCommandQueue
-    private let piecePipeline: MTLRenderPipelineState
-    private let mirrorPipeline: MTLRenderPipelineState
+    /// Solid pieces need no blending, which lets the GPU skip every hidden fragment.
+    private let solidPipeline: MTLRenderPipelineState
+    private let mirrorSolidPipeline: MTLRenderPipelineState
+    private let clearPipeline: MTLRenderPipelineState
+    private let mirrorClearPipeline: MTLRenderPipelineState
+    /// Move marks where a piece stands in front of them.
+    private let hiddenMarkPipeline: MTLRenderPipelineState
     /// Depth only, drawn before see-through pieces so just their front surface is blended.
     private let pieceDepthPipeline: MTLRenderPipelineState
     private let mirrorDepthPipeline: MTLRenderPipelineState
@@ -61,8 +66,12 @@ public final class SceneRenderer: @unchecked Sendable {
     private let backdropPipeline: MTLRenderPipelineState
     private let depthWrite: MTLDepthStencilState
     private let depthRead: MTLDepthStencilState
+    /// Passes only behind something.
+    private let depthBehind: MTLDepthStencilState
     private let depthOff: MTLDepthStencilState
     private let pieces: [GPUMesh]
+    /// For close views. A tall window shows no difference from the fine meshes, which only portraits need.
+    private let middlePieces: [GPUMesh]
     /// About a sixth of the triangles, for the whole-board view, the shadows and the reflections.
     private let lightPieces: [GPUMesh]
     private let boardMesh: GPUMesh
@@ -115,10 +124,13 @@ public final class SceneRenderer: @unchecked Sendable {
             }
             return try device.makeRenderPipelineState(descriptor: d)
         }
-        piecePipeline = try pipeline("pieceVertex", "pieceFragment", samples: SceneRenderer.samples, blend: true)
-        pieceDepthPipeline = try pipeline("pieceVertex", "pieceFragment", samples: SceneRenderer.samples, writes: false)
-        mirrorDepthPipeline = try pipeline("pieceVertex", "pieceFragment", samples: 1, writes: false)
-        mirrorPipeline = try pipeline("pieceVertex", "pieceFragment", samples: 1, blend: true)
+        solidPipeline = try pipeline("pieceVertex", "pieceFragment", samples: SceneRenderer.samples)
+        mirrorSolidPipeline = try pipeline("pieceVertex", "pieceFragment", samples: 1)
+        clearPipeline = try pipeline("pieceVertex", "pieceFragment", samples: SceneRenderer.samples, blend: true)
+        mirrorClearPipeline = try pipeline("pieceVertex", "pieceFragment", samples: 1, blend: true)
+        pieceDepthPipeline = try pipeline("pieceVertex", nil, samples: SceneRenderer.samples, writes: false)
+        mirrorDepthPipeline = try pipeline("pieceVertex", nil, samples: 1, writes: false)
+        hiddenMarkPipeline = try pipeline("hiddenMarkVertex", "hiddenMarkFragment", samples: SceneRenderer.samples, blend: true)
         shadowPipeline = try pipeline("shadowVertex", nil, samples: 1, color: false)
         boardPipeline = try pipeline("boardVertex", "boardFragment", samples: SceneRenderer.samples)
         tablePipeline = try pipeline("tableVertex", "tableFragment", samples: SceneRenderer.samples, blend: true)
@@ -133,6 +145,7 @@ public final class SceneRenderer: @unchecked Sendable {
         }
         depthWrite = try depthState(.lessEqual, write: true)
         depthRead = try depthState(.less, write: false)
+        depthBehind = try depthState(.greater, write: false)
         depthOff = try depthState(.always, write: false)
 
         func upload(_ mesh: MeshData) throws -> GPUMesh {
@@ -141,6 +154,7 @@ public final class SceneRenderer: @unchecked Sendable {
             return GPUMesh(vertices: v, indices: i, count: mesh.indices.count)
         }
         pieces = try PieceMeshes.all.map(upload)
+        middlePieces = try PieceMeshes.middle.map(upload)
         lightPieces = try PieceMeshes.light.map(upload)
         volume = try SceneRenderer.makeVolume(device)
         boardMesh = try upload(PieceMeshes.board(half: BoardGeometry.half, thickness: BoardGeometry.thickness))
@@ -250,8 +264,7 @@ public final class SceneRenderer: @unchecked Sendable {
         return m * Mat4.scale(Vec3(repeating: item.scale))
     }
 
-    private func batches(_ scene: BoardScene, style: RenderStyle, fine: Bool) -> (solid: [Batch], clear: [Batch], markers: [Batch]) {
-        let meshes = fine ? pieces : lightPieces
+    private func batches(_ scene: BoardScene, style: RenderStyle, meshes: [GPUMesh]) -> (solid: [Batch], clear: [Batch], markers: [Batch]) {
         var solid = [Batch](), clear = [Batch](), markers = [Batch]()
         for kind in PieceKind.allCases {
             var opaque = [Instance](), faded = [Instance]()
@@ -326,10 +339,13 @@ public final class SceneRenderer: @unchecked Sendable {
         withUnsafeMutableBytes(of: &frame.marks) { bytes in
             let words = bytes.bindMemory(to: UInt32.self)
             for (square, mark) in scene.marks where (0..<64).contains(square) { words[square] = mark.rawValue }
+            // Pieces at rest darken the board around their foot.
+            for item in scene.pieces where item.position.y == 0 && item.lean == 0 && item.alpha == 1 {
+                if let square = BoardGeometry.square(at: SIMD2(item.position.x, item.position.z)), simd_distance(item.position, BoardGeometry.centre(square)) < 0.01 { words[square] |= 256 }
+            }
         }
-        let light = batches(scene, style: style, fine: false)
-        let isClose = bare || camera.zoom > 1.5
-        let batches = isClose ? batches(scene, style: style, fine: true) : light
+        let light = batches(scene, style: style, meshes: lightPieces)
+        let batches = bare ? batches(scene, style: style, meshes: pieces) : camera.zoom > 1.5 ? batches(scene, style: style, meshes: middlePieces) : light
 
         // Shadow map.
         let shadowPass = MTLRenderPassDescriptor()
@@ -359,10 +375,10 @@ public final class SceneRenderer: @unchecked Sendable {
             mirrorPass.depthAttachment.storeAction = .dontCare
             mirrorPass.depthAttachment.clearDepth = 1
             if let encoder = buffer.makeRenderCommandEncoder(descriptor: mirrorPass) {
-                encodePieces(encoder, &frame, mirrorPipeline, light.solid + light.markers, mirrored: 1)
+                encodePieces(encoder, &frame, mirrorSolidPipeline, light.solid + light.markers, mirrored: 1)
                 if !light.clear.isEmpty {
                     encodePieces(encoder, &frame, mirrorDepthPipeline, light.clear, mirrored: 1)
-                    encodePieces(encoder, &frame, mirrorPipeline, light.clear, mirrored: 1)
+                    encodePieces(encoder, &frame, mirrorClearPipeline, light.clear, mirrored: 1)
                 }
                 encoder.endEncoding()
             }
@@ -397,10 +413,21 @@ public final class SceneRenderer: @unchecked Sendable {
             encoder.setVertexBuffer(boardMesh.vertices, offset: 0, index: 0)
             encoder.drawIndexedPrimitives(type: .triangle, indexCount: boardMesh.count, indexType: .uint32, indexBuffer: boardMesh.indices, indexBufferOffset: 0)
         }
-        encodePieces(encoder, &frame, piecePipeline, batches.solid + batches.markers, mirrored: 0)
+        encodePieces(encoder, &frame, solidPipeline, batches.solid + batches.markers, mirrored: 0)
         if !batches.clear.isEmpty {
             encodePieces(encoder, &frame, pieceDepthPipeline, batches.clear, mirrored: 0)
-            encodePieces(encoder, &frame, piecePipeline, batches.clear, mirrored: 0)
+            encodePieces(encoder, &frame, clearPipeline, batches.clear, mirrored: 0)
+        }
+        // A move mark that a piece hides shines through it faintly.
+        let hidden = scene.marks.filter { !$0.value.isDisjoint(with: [.move, .capture]) }.sorted { $0.key < $1.key }.map { square, mark in
+            Vec4(BoardGeometry.centre(square), mark.contains(.capture) ? 1 : 0)
+        }
+        if !bare, !hidden.isEmpty {
+            encoder.setRenderPipelineState(hiddenMarkPipeline)
+            encoder.setDepthStencilState(depthBehind)
+            encoder.setCullMode(.none)
+            encoder.setVertexBytes(hidden, length: MemoryLayout<Vec4>.stride * hidden.count, index: 0)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: hidden.count)
         }
         encoder.endEncoding()
     }
@@ -418,6 +445,29 @@ public final class SceneRenderer: @unchecked Sendable {
         encoder.setFragmentTexture(shadowMap, index: 0)
         encoder.setFragmentTexture(volume, index: 4)
         draw(batches, encoder)
+    }
+
+    /// Draws many frames the way the window does, with up to three under way at once and the camera turning, and returns the seconds per frame.
+    /// This is what the display sees over time, including the overlap between frames.
+    func sustainedFrameTime(_ scenes: [BoardScene], camera: OrbitCamera, style: RenderStyle, frames: Int, width: Int, height: Int) throws -> Double {
+        let outputs = try (0..<3).map { _ in try SceneRenderer.texture(device, SceneRenderer.colorFormat, width, height, usage: .renderTarget) }
+        let gate = DispatchSemaphore(value: 3)
+        var camera = camera, first: MTLCommandBuffer?, last: MTLCommandBuffer?
+        for index in 0..<frames {
+            gate.wait()
+            camera.orbit(dx: index % 60 < 30 ? 3 : -3, dy: 0)
+            camera.update(1.0 / 120)
+            guard let buffer = queue.makeCommandBuffer() else { throw Failure.noQueue }
+            buffer.addCompletedHandler { _ in gate.signal() }
+            try encode(scenes[index % scenes.count], camera: camera, style: style, blackAtBottom: false, into: outputs[index % 3], buffer: buffer)
+            buffer.commit()
+            // The first frames fill caches and wake the GPU, so counting starts later.
+            if index == 29 { first = buffer }
+            last = buffer
+        }
+        last?.waitUntilCompleted()
+        guard let first, let last, frames > 30 else { return 0 }
+        return (last.gpuEndTime - first.gpuEndTime) / Double(frames - 30)
     }
 
     // MARK: Images

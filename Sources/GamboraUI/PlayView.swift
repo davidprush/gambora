@@ -28,6 +28,7 @@ struct PlayView: View {
                     }
                 }
                 .overlay(alignment: .bottomTrailing) { legend.padding(16) }
+                .overlay(alignment: .top) { if model.opponent == .lan, !model.game.isOver, model.lan.state == .reconnecting { reconnecting.padding(.top, 62) } }
                 .overlay { overlay(geometry.size) }
         }
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -54,7 +55,11 @@ struct PlayView: View {
     }
 
     @ViewBuilder private func overlay(_ size: CGSize) -> some View {
-        if !model.promotionChoices.isEmpty {
+        if let interruption = model.interruption {
+            interrupted(interruption)
+        } else if model.showsMoveEntry {
+            MoveEntry(model: model)
+        } else if !model.promotionChoices.isEmpty {
             PromotionPicker(model: model, side: model.game.position.sideToMove, set: settings.values.pieces)
         } else if model.lan.engine?.pendingUndo != nil, model.opponent == .lan {
             question("\(model.lan.engine?.opponentName ?? "The other player") asks to undo", "Both boards go back together.",
@@ -63,6 +68,34 @@ struct PlayView: View {
             question("\(model.lan.engine?.opponentName ?? "The other player") offers a draw", "Accepting ends the game.", yes: "Accept Draw", no: "Play On") { model.answerDraw($0) }
         } else if model.showsResult, let outcome = model.game.outcome {
             result(outcome)
+        }
+    }
+
+    /// Shown on both Macs while a lost connection may still come back.
+    private var reconnecting: some View {
+        Floating {
+            HStack(spacing: 12) {
+                ProgressView().controlSize(.small)
+                TimelineView(.periodic(from: .now, by: 1)) { time in
+                    let left = max(0, Int((model.lan.reconnectDeadline?.timeIntervalSince(time.date) ?? 0).rounded(.up)))
+                    Text("Connection lost. Waiting for \(model.lanOpponent) · \(left / 60):\(String(format: "%02d", left % 60))").monospacedDigit()
+                }
+                .foregroundStyle(palette.text)
+                Button("Continue vs AI") { model.continueAgainstComputer() }.buttonStyle(.plain).fontWeight(.semibold).foregroundStyle(palette.accent)
+                Button("Save & Leave") { model.leaveMatch() }.buttonStyle(.plain).fontWeight(.semibold).foregroundStyle(palette.red)
+            }
+        }
+    }
+
+    private func interrupted(_ reason: Interruption) -> some View {
+        Dialog {
+            Text(reason == .left ? "\(model.lanOpponent) left the match" : "\(model.lanOpponent) did not come back").font(.system(size: 18, weight: .bold)).multilineTextAlignment(.center)
+            Text("The board is as it was. Choose how this game goes on.").font(.system(size: 13)).foregroundStyle(palette.secondary).multilineTextAlignment(.center)
+            Button("Claim Win") { model.claimWin() }.buttonStyle(.app(.primary, wide: true)).keyboardShortcut(.defaultAction).disabled(model.game.moves.isEmpty)
+            HStack(spacing: 10) {
+                Button("Save & Leave") { model.leaveMatch() }.buttonStyle(.app(.plain, wide: true))
+                Button("Continue vs AI") { model.continueAgainstComputer() }.buttonStyle(.app(.plain, wide: true))
+            }
         }
     }
 
@@ -88,6 +121,33 @@ struct PlayView: View {
                 Button("New Game") { model.showsNewGame = true }.buttonStyle(.app(.primary, wide: true))
             }
         }
+    }
+}
+
+/// Plays a typed move, for the keyboard and for VoiceOver.
+struct MoveEntry: View {
+    @ObservedObject var model: AppModel
+    @FocusState private var focused: Bool
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Dialog {
+            Text("Enter a move").font(.system(size: 17, weight: .bold))
+            TextField("Nf3, exd5, O-O or e2e4", text: $model.moveEntry)
+                .textFieldStyle(.plain).font(.system(size: 18, weight: .medium, design: .monospaced)).focused($focused)
+                .onSubmit { model.submitMove() }
+                .padding(.horizontal, 14).frame(height: 44)
+                .background(palette.inset, in: RoundedRectangle(cornerRadius: 9)).overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(focused ? palette.accent : palette.border))
+                .accessibilityLabel("Move")
+            Text(model.moveEntryError ?? "Use the move's name or its two squares.").font(.system(size: 12)).foregroundStyle(model.moveEntryError == nil ? palette.secondary : palette.red)
+            HStack(spacing: 10) {
+                Button("Cancel") { model.showsMoveEntry = false }.buttonStyle(.app(.plain, wide: true)).keyboardShortcut(.cancelAction)
+                Button("Play Move") { model.submitMove() }.buttonStyle(.app(.primary, wide: true)).disabled(model.moveEntry.isEmpty)
+            }
+        }
+        .onAppear { focused = true }
+        .onChange(of: focused) { model.isTyping = focused }
+        .onDisappear { model.isTyping = false }
     }
 }
 

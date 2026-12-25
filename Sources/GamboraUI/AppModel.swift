@@ -24,6 +24,23 @@ public enum Opponent: Equatable, Sendable {
     case computer, local, lan
 }
 
+/// Why a LAN match stopped before its end.
+public enum Interruption: Equatable, Sendable {
+    case left, lost
+}
+
+/// Something to confirm before a running game ends.
+public struct Question {
+    public enum Answer: Sendable { case cancel, discard, save }
+    public let title: String
+    public let detail: String
+    /// Button that goes ahead.
+    public let confirm: String
+    /// Button that puts the unfinished game into the archive first, when that makes sense.
+    public let save: String?
+    let action: @MainActor () -> Void
+}
+
 /// The state of the app and the only place that changes the game being played.
 @MainActor
 public final class AppModel: ObservableObject {
@@ -33,7 +50,10 @@ public final class AppModel: ObservableObject {
     public let replay: ReplayModel
     let sound = SoundPlayer()
 
-    @Published public var tab = AppTab.play
+    @Published public var tab = AppTab.play {
+        // Bonjour looks for matches only while the LAN page is open, or while a join is under way.
+        didSet { if tab != .lan, lan.isBrowsing, lan.state != .joining { lan.stopBrowsing() } }
+    }
     @Published public private(set) var game = Game()
     @Published public private(set) var opponent = Opponent.computer
     /// The side the player controls against the computer or over the network.
@@ -55,6 +75,13 @@ public final class AppModel: ObservableObject {
     /// While text is being typed, single-key menu shortcuts are off.
     @Published public var isTyping = false
     @Published public var settingsSection = SettingsSection.appearance
+    @Published public private(set) var interruption: Interruption?
+    @Published public private(set) var question: Question?
+    /// Name of the other player, kept after the connection is gone.
+    @Published public private(set) var lanOpponent = "the other player"
+    @Published public var showsMoveEntry = false
+    @Published public var moveEntry = ""
+    @Published public private(set) var moveEntryError: String?
 
     private let player: ChessAI
     private let analyst: ChessAI
@@ -66,6 +93,10 @@ public final class AppModel: ObservableObject {
     private var seed: UInt64 = 1
     private var clockTimer: Timer?
     private var lastTick = Date()
+    /// After a restart the clock waits until the player does something.
+    private var isClockHeld = false
+    /// Moves the game already had when it was set up here.
+    private var firstPly = 0
     private var links: Set<AnyCancellable> = []
     /// Tests turn background work and sound off.
     private let isQuiet: Bool
@@ -89,8 +120,10 @@ public final class AppModel: ObservableObject {
         lan.onEvent = { [weak self] event in self?.lanEvent(event) }
         board.onClick = { [weak self] hit in self?.click(hit) }
         board.isLive = { [weak self] square in self?.isLive(square) ?? false }
+        NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification).sink { [weak self] _ in self?.lan.retryAfterDenial() }.store(in: &links)
+        board.onKey = { [weak self] key in self?.press(key) ?? false }
 
-        start(opponent: .computer, side: .white, minutes: settings.values.clockMinutes)
+        resumeOrStart()
         if !quiet {
             Task.detached(priority: .utility) { [weak self] in
                 let name = Backends.make(.automatic).name
@@ -102,6 +135,13 @@ public final class AppModel: ObservableObject {
     // MARK: Reading
 
     public var preferences: Preferences { settings.values }
+    public var evaluatorUsesGPU: Bool { evaluatorName == "MLX GPU" }
+
+    /// The player has made a move that would be lost if the game were replaced.
+    public var hasGameInProgress: Bool {
+        !game.isOver && game.moves.dropFirst(firstPly).contains { opponent == .local || $0.piece.side == side }
+    }
+
     public var isPlayersTurn: Bool {
         guard !game.isOver, promotionChoices.isEmpty else { return false }
         switch opponent {
@@ -115,7 +155,7 @@ public final class AppModel: ObservableObject {
         switch opponent {
         case .local: return who.name
         case .computer: return who == side ? "You · \(who.name)" : "Gambora AI · \(tier.title)"
-        case .lan: return who == side ? "You · \(who.name)" : (lan.engine?.opponentName ?? "Guest") + " · \(who.name)"
+        case .lan: return who == side ? "You · \(who.name)" : lanOpponent + " · \(who.name)"
         }
     }
 
@@ -149,17 +189,28 @@ public final class AppModel: ObservableObject {
 
     // MARK: Starting games
 
+    /// Replaces the game at once. Use request(opponent:side:minutes:) where a running game should be confirmed first.
     public func start(opponent: Opponent, side: Side, minutes: Int, from start: Game = Game()) {
+        begin(opponent: opponent, side: side, clocks: minutes > 0 ? (Double(minutes * 60), Double(minutes * 60)) : nil, from: start, firstPly: start.moves.count)
+    }
+
+    private func begin(opponent: Opponent, side: Side, clocks: (white: Double, black: Double)?, from start: Game, firstPly: Int,
+                       tier: AITier? = nil, id: UUID = UUID(), holdsClock: Bool = false) {
         cancelWork()
         if opponent != .lan, lan.engine != nil { lan.leave() }
         self.opponent = opponent
         self.side = side
-        tier = settings.values.tier
+        self.tier = tier ?? settings.values.tier
+        self.firstPly = firstPly
+        isClockHeld = holdsClock
+        interruption = nil
+        question = nil
+        showsMoveEntry = false
         game = start
-        gameID = UUID()
+        gameID = id
         isSaved = false
         seed = UInt64(truncatingIfNeeded: gameID.hashValue)
-        clocks = minutes > 0 ? (Double(minutes * 60), Double(minutes * 60)) : nil
+        self.clocks = clocks
         evaluation = (0, 0, nil)
         showsResult = false
         notice = nil
@@ -168,15 +219,83 @@ public final class AppModel: ObservableObject {
         if preferences.flipsForBlack || opponent == .lan { board.face(opponent == .local ? .white : side, animated: !isQuiet) }
         refreshMarks()
         startClock()
+        keepGame()
         analyse()
         thinkIfNeeded(after: 0.5)
     }
 
+    /// Starts a new game from a menu or button. A running game is confirmed first.
+    public func request(opponent: Opponent, side: Side, minutes: Int) {
+        confirmReplacing("Start a new game?") { [weak self] in
+            self?.start(opponent: opponent, side: side, minutes: minutes)
+            self?.tab = .play
+        }
+    }
+
     /// Plays on from a replay position against the computer. The side to move is the player's.
     func branch(_ game: Game) {
-        start(opponent: .computer, side: game.position.sideToMove, minutes: 0, from: game)
-        tab = .play
-        notice = "Playing on from move \(game.position.fullmoveNumber). The archived game is unchanged."
+        confirmReplacing("Play on from this move?") { [weak self] in
+            self?.start(opponent: .computer, side: game.position.sideToMove, minutes: 0, from: game)
+            self?.tab = .play
+            self?.notice = "Playing on from move \(game.position.fullmoveNumber). The archived game is unchanged."
+        }
+    }
+
+    // MARK: Keeping the running game
+
+    private func confirmReplacing(_ title: String, _ action: @escaping @MainActor () -> Void) {
+        guard hasGameInProgress else { return action() }
+        let moves = (game.moves.count + 1) / 2
+        question = Question(title: title, detail: "Your \(opponent == .lan ? "match with \(lanOpponent)" : "current game") is not finished after \(moves) \(moves == 1 ? "move" : "moves").",
+                            confirm: "Discard Game", save: "Save It First", action: action)
+    }
+
+    public func answer(_ answer: Question.Answer) {
+        guard let asked = question else { return }
+        question = nil
+        if answer == .save { stash() }
+        if answer != .cancel { asked.action() }
+    }
+
+    /// Puts an unfinished game into the archive.
+    private func stash() {
+        guard hasGameInProgress else { return }
+        saveGame()
+    }
+
+    /// Writes the running game to disk, or removes the copy when there is nothing to resume.
+    private func keepGame() {
+        let kind: CurrentGame.Kind = opponent == .computer ? .computer : opponent == .local ? .local : .lan
+        let kept = game.isOver || game.moves.isEmpty ? nil
+            : CurrentGame(id: gameID, kind: kind, side: side, tier: tier, game: game, clocks: clocks, opponentName: opponent == .lan ? lanOpponent : nil)
+        try? replay.store?.keep(kept)
+    }
+
+    private func resumeOrStart() {
+        guard let kept = replay.store?.keptGame(), let game = kept.game(), !game.isOver, !game.moves.isEmpty else {
+            return start(opponent: .computer, side: .white, minutes: preferences.clockMinutes)
+        }
+        if kept.kind == .lan {
+            // The connection cannot be brought back, so the moves are kept in the archive instead.
+            self.game = game
+            opponent = .lan
+            side = kept.side
+            gameID = kept.id
+            lanOpponent = kept.opponentName ?? lanOpponent
+            saveGame()
+            start(opponent: .computer, side: .white, minutes: preferences.clockMinutes)
+            notice = "Your unfinished LAN match with \(lanOpponent) is in the archive."
+            return
+        }
+        begin(opponent: kept.kind == .local ? .local : .computer, side: kept.side, clocks: kept.clocks, from: game, firstPly: 0, tier: kept.tier,
+              id: kept.id, holdsClock: kept.clocks != nil)
+        notice = "Your game continues at move \(game.position.fullmoveNumber)." + (kept.clocks == nil ? "" : " The clock starts when you play.")
+    }
+
+    /// Called when the app closes. The game is on disk, and the other Mac hears that this one left.
+    public func prepareToQuit() {
+        keepGame()
+        lan.leave()
     }
 
     // MARK: Board input
@@ -213,7 +332,78 @@ public final class AppModel: ObservableObject {
         if let square = hit.board, position.piece(at: square)?.side == position.sideToMove { select(square) } else { select(nil) }
     }
 
+    // MARK: Keyboard
+
+    /// Arrow keys move a square cursor over the board, as seen from the near side. Return or Space picks and plays.
+    func press(_ key: BoardKey) -> Bool {
+        guard question == nil, interruption == nil, promotionChoices.isEmpty else { return false }
+        switch key {
+        case .select:
+            guard let square = board.cursor else { return false }
+            var hit = OrbitCamera.Hit()
+            hit.board = square
+            if game.position.piece(at: square) != nil { hit.piece = square }
+            click(hit)
+        case .cancel:
+            guard board.cursor != nil || selection != nil else { return false }
+            board.cursor = nil
+            select(nil)
+        default:
+            let start = selection ?? game.lastMove?.to ?? game.position.kingSquare(side)
+            let square = board.cursor.map { board.next($0, key) } ?? start
+            board.cursor = square
+            announce(board.describe(square))
+        }
+        return true
+    }
+
+    /// Plays a typed move: Nf3, exd5, O-O, or squares such as e2e4.
+    public func submitMove() {
+        let text = moveEntry.trimmingCharacters(in: .whitespacesAndNewlines), position = game.position
+        guard !text.isEmpty else { return }
+        guard isPlayersTurn else { return moveEntryError = "It is not your turn." }
+        let castle = text.replacingOccurrences(of: "0", with: "O").uppercased()
+        let coordinates = text.lowercased().filter { $0 != "-" && $0 != " " && $0 != "=" }
+        let choices = position.legalMoves().filter { $0.isPromotion && String($0.uci.prefix(4)) == coordinates }
+        let move = position.move(san: text) ?? position.move(san: text.prefix(1).uppercased() + text.dropFirst())
+            ?? (castle.hasPrefix("O-O") ? position.move(san: castle) : nil) ?? position.move(uci: coordinates)
+        guard move != nil || !choices.isEmpty else { return moveEntryError = "“\(text)” is not a legal move here." }
+        moveEntry = ""
+        moveEntryError = nil
+        showsMoveEntry = false
+        if let move, move.isPromotion || choices.isEmpty { return play(move) }
+        selection = choices[0].from
+        promotionChoices = choices.sorted { $0.promotion!.rawValue > $1.promotion!.rawValue }
+        refreshMarks()
+    }
+
+    public func beginMoveEntry() {
+        tab = .play
+        moveEntry = ""
+        moveEntryError = nil
+        showsMoveEntry = true
+    }
+
+    /// Text for VoiceOver.
+    private func announce(_ text: String) {
+        guard !isQuiet, NSWorkspace.shared.isVoiceOverEnabled else { return }
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    /// A move in words, such as "White knight f3 to e5, takes pawn. Check."
+    static func spoken(_ played: PlayedMove, after game: Game) -> String {
+        let move = played.move
+        var text = move.isCastle ? "\(played.piece.side.name) castles \(move.to > move.from ? "kingside" : "queenside")"
+            : "\(played.piece.side.name) \(played.piece.kind.name.lowercased()) \(Squares.name(move.from)) to \(Squares.name(move.to))"
+        if let taken = played.captured { text += ", takes \(taken.kind.name.lowercased())" }
+        if let kind = move.promotion { text += ", promotes to \(kind.name.lowercased())" }
+        if let outcome = game.outcome { text += ". \(outcome.reason.title)" } else if game.position.isCheck { text += ". Check" }
+        return text + "."
+    }
+
     public func select(_ square: Square?) {
+        if square != nil { isClockHeld = false }
         selection = square
         refreshMarks()
     }
@@ -250,7 +440,12 @@ public final class AppModel: ObservableObject {
     private func commit(_ move: Move) {
         let before = game.position
         guard game.play(move) else { return }
+        if isClockHeld { lastTick = Date() }
+        isClockHeld = false
+        notice = nil
         clearSelection()
+        keepGame()
+        if let played = game.moves.last { announce(AppModel.spoken(played, after: game)) }
         let seconds = isQuiet ? 0 : board.animate(move, from: before)
         if isQuiet { board.show(game.position) }
         refreshMarks()
@@ -304,7 +499,9 @@ public final class AppModel: ObservableObject {
         let stop = StopFlag()
         playerStop = stop
         isThinking = true
-        let configuration = AIConfiguration(tier: tier, thinkingTime: preferences.thinkingTime, personality: preferences.personality, seed: seed)
+        // On a running clock the computer never spends more than a small share of what is left.
+        let left = clocks.map { (side == .white ? $0.black : $0.white) / 25 } ?? .infinity
+        let configuration = AIConfiguration(tier: tier, thinkingTime: max(0.05, min(preferences.thinkingTime, left)), personality: preferences.personality, seed: seed)
         let position = game.position, history = game.history, player = player, id = gameID, count = game.moves.count
         let started = Date()
         Task.detached(priority: .userInitiated) { [weak self] in
@@ -373,6 +570,7 @@ public final class AppModel: ObservableObject {
         clearSelection()
         board.show(game.position)
         refreshMarks()
+        keepGame()
         analyse()
     }
 
@@ -407,6 +605,13 @@ public final class AppModel: ObservableObject {
         refreshMarks()
     }
 
+    /// Asks before giving up the game.
+    public func requestResign() {
+        guard !game.isOver, !game.moves.isEmpty else { return }
+        question = Question(title: "Resign this game?", detail: "\(opponent == .local ? "\(game.position.sideToMove.other.name) wins" : opponent == .lan ? "\(lanOpponent) wins" : "The computer wins"), and the game goes to the archive.",
+                            confirm: "Resign", save: nil) { [weak self] in self?.resign() }
+    }
+
     public func resign() {
         guard !game.isOver, !game.moves.isEmpty else { return }
         if opponent == .lan { guard lan.resign() else { return } }
@@ -419,21 +624,23 @@ public final class AppModel: ObservableObject {
         cancelWork()
         clearSelection()
         showsResult = true
+        showsMoveEntry = false
+        keepGame()
         saveGame()
     }
 
     private func saveGame() {
-        guard !isSaved, game.moves.count >= 2, let store = replay.store else { return }
+        guard !isSaved, game.moves.count >= (game.isOver ? 2 : 1), let store = replay.store else { return }
         isSaved = true
         let game = game, id = gameID
         let title: String
         switch opponent {
         case .computer: title = "\(tier.title) AI"
         case .local: title = "Two players"
-        case .lan: title = "LAN · \(lan.engine?.opponentName ?? "Guest")"
+        case .lan: title = "LAN · \(lanOpponent)"
         }
         func label(_ who: Side) -> String {
-            opponent == .local ? who.name : who == side ? preferences.playerName : (opponent == .computer ? "Gambora AI (\(tier.title))" : lan.engine?.opponentName ?? "Guest")
+            opponent == .local ? who.name : who == side ? preferences.playerName : (opponent == .computer ? "Gambora AI (\(tier.title))" : lanOpponent)
         }
         var saved = ArchivedGame(id: id, title: title, game: game, white: label(.white), black: label(.black),
                                  event: opponent == .lan ? "LAN match" : "Casual game")
@@ -474,7 +681,7 @@ public final class AppModel: ObservableObject {
     func tickClock(now: Date = Date()) {
         let elapsed = now.timeIntervalSince(lastTick)
         lastTick = now
-        guard var clocks, !game.isOver, !game.moves.isEmpty, elapsed > 0 else { return }
+        guard var clocks, !isClockHeld, !game.isOver, !game.moves.isEmpty, elapsed > 0 else { return }
         if opponent == .lan, lan.state != .connected { return }
         let mover = game.position.sideToMove
         if mover == .white { clocks.white = max(0, clocks.white - elapsed) } else { clocks.black = max(0, clocks.black - elapsed) }
@@ -492,18 +699,24 @@ public final class AppModel: ObservableObject {
 
     // MARK: LAN
 
+    /// The switch for local network access in System Settings.
+    public static let localNetworkSettings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!
+
     public func hostMatch(side: Side, minutes: Int) {
+        notice = nil
+        joinText = ""
+        lan.stopBrowsing()
         lan.host(name: preferences.playerName.isEmpty ? "Player" : preferences.playerName, side: side, minutes: minutes > 0 ? minutes : nil)
     }
 
     /// Joins with the text in the code field.
     public func joinMatch(_ nearby: NearbyMatch? = nil) {
         guard let code = MatchCode(joinText) else {
-            notice = nearby == nil ? "Enter a code like GMB-4829, or paste the invite link." : "Enter the code shown on the host Mac, then join."
+            notice = nearby == nil ? "Enter a code like GMB-4829KX, or paste the invite link." : "Enter the code shown on the host Mac, then join."
             return
         }
         notice = nil
-        lan.join(code: code, name: preferences.playerName.isEmpty ? "Player" : preferences.playerName, endpoint: nearby?.endpoint)
+        lan.join(code: code, name: preferences.playerName.isEmpty ? "Player" : preferences.playerName, match: nearby)
     }
 
     /// Opens an invite. The code is filled in, and the player confirms with Join, so a link never ends a running game by itself.
@@ -520,8 +733,43 @@ public final class AppModel: ObservableObject {
 
     private func lanChanged() {
         objectWillChange.send()
-        guard opponent == .lan, let engine = lan.engine else { return }
-        if engine.game.moves != game.moves { syncFromLAN() }
+        // Looking for matches goes on only while the LAN page is open or a join needs it.
+        if tab != .lan, lan.isBrowsing, lan.state != .joining { lan.stopBrowsing() }
+        guard opponent == .lan else { return }
+        if let engine = lan.engine {
+            if engine.game.moves != game.moves { syncFromLAN() }
+        } else if case .failed = lan.state { interrupt(.lost) }
+    }
+
+    /// The other Mac is gone for good. The board stays as it is until the player chooses how to go on.
+    private func interrupt(_ reason: Interruption) {
+        guard !game.isOver, interruption == nil else { return }
+        clearSelection()
+        question = nil
+        showsMoveEntry = false
+        notice = nil
+        interruption = reason
+        tab = .play
+        keepGame()
+    }
+
+    /// Ends an interrupted match as a win, because the other player did not come back.
+    public func claimWin() {
+        guard interruption != nil, !game.isOver else { return }
+        interruption = nil
+        game.finish(.abandoned, loser: side.other)
+        lan.leave()
+        finish()
+    }
+
+    /// The computer takes over the other side. Position, clocks and colours stay the same.
+    public func continueAgainstComputer() {
+        guard opponent == .lan, !game.isOver else { return }
+        let running = game, clocks = clocks
+        lan.leave()
+        begin(opponent: .computer, side: side, clocks: clocks, from: running, firstPly: 0)
+        tab = .play
+        notice = "Gambora AI · \(tier.title) plays on for \(lanOpponent)."
     }
 
     private func syncFromLAN() {
@@ -545,9 +793,14 @@ public final class AppModel: ObservableObject {
         guard let engine = lan.engine else { return }
         switch event {
         case .started:
+            // A game against the computer may still be running while a match waits for its guest.
+            let hadGame = hasGameInProgress && opponent != .lan
+            if hadGame { stash() }
+            lanOpponent = engine.opponentName ?? "the other player"
+            showsNewGame = false
             start(opponent: .lan, side: engine.localSide, minutes: engine.minutes ?? 0, from: engine.game)
             if let given = engine.clocks { clocks = given }
-            notice = "Connected to \(engine.opponentName ?? "the other Mac"). You play \(engine.localSide.name)."
+            notice = "Connected to \(engine.opponentName ?? "the other Mac"). You play \(engine.localSide.name)." + (hadGame ? " Your other game is in the archive." : "")
             tab = .play
         case .synced:
             syncFromLAN()
@@ -557,7 +810,8 @@ public final class AppModel: ObservableObject {
             syncFromLAN()
         case .undoDeclined: notice = "The other player declined the undo."
         case .drawDeclined: notice = "The other player declined the draw."
-        case .opponentLeft: notice = "The other player left the match."
+        case .opponentLeft:
+            if game.isOver || opponent != .lan { notice = "The other player left the match." } else { interrupt(.left) }
         case .undoRequested, .drawOffered, .latency, .incompatible: break
         }
     }
@@ -574,18 +828,31 @@ public final class AppModel: ObservableObject {
         syncFromLAN()
     }
 
+    /// Leaves from a button. A running match is confirmed first.
+    public func requestLeave() {
+        guard opponent == .lan, !game.isOver, lan.engine?.isReady == true else { return leaveMatch() }
+        question = Question(title: "Leave the match?", detail: "\(lanOpponent) can claim the win. Your moves so far go to the archive.", confirm: "Leave Match", save: nil) { [weak self] in self?.leaveMatch() }
+    }
+
+    /// Ends the session. An unfinished match goes to the archive.
     public func leaveMatch() {
+        let wasRunning = opponent == .lan && !game.isOver, isKept = wasRunning && !game.moves.isEmpty
+        if isKept { saveGame() }
         lan.leave()
-        if opponent == .lan, !game.isOver { start(opponent: .computer, side: .white, minutes: preferences.clockMinutes) }
-        notice = nil
+        if wasRunning { start(opponent: .computer, side: .white, minutes: preferences.clockMinutes) }
+        notice = isKept ? "Your match with \(lanOpponent) is in the archive." : nil
     }
 
     // MARK: Pictures
 
     /// Puts the model into an exact state for window pictures and tests.
     public func stage(game: Game, opponent: Opponent = .computer, side: Side = .white, tier: AITier = .master, selection: Square? = nil,
-                      hint: Hint? = nil, evaluation: (score: Int, depth: Int, mate: Int?) = (0, 0, nil), clocks: (white: Double, black: Double)? = nil) {
+                      hint: Hint? = nil, evaluation: (score: Int, depth: Int, mate: Int?) = (0, 0, nil), clocks: (white: Double, black: Double)? = nil,
+                      interruption: Interruption? = nil, other: String = "Mira") {
         start(opponent: opponent, side: side, minutes: 0, from: game)
+        firstPly = 0
+        lanOpponent = other
+        self.interruption = interruption
         self.tier = tier
         self.selection = selection
         self.hint = hint

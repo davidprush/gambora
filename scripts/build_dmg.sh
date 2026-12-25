@@ -2,7 +2,7 @@
 # Builds dist/Gambora.app, signs it ad hoc and packs dist/Gambora.dmg with its checksum.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 DIST="$ROOT/dist"
 APP="$DIST/Gambora.app"
 DMG="$DIST/Gambora.dmg"
@@ -47,7 +47,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSHumanReadableCopyright</key><string>Copyright © 2026 David P. Rush. MIT License.</string>
     <key>NSLocalNetworkUsageDescription</key><string>Gambora finds and plays matches with other Macs on your local network.</string>
-    <key>NSBonjourServices</key><array><string>_gambora._tcp</string></array>
+    <key>NSBonjourServices</key><array><string>_gambora._tcp</string><string>_gambora-probe._tcp</string></array>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
@@ -64,7 +64,7 @@ plutil -lint "$APP/Contents/Info.plist"
 codesign --force --deep --sign - "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 test "$(lipo -archs "$APP/Contents/MacOS/Gambora")" = "arm64"
-if grep -rlaF "$HOME" "$APP"; then
+if grep -rlaF -e "$HOME" -e "$ROOT" "$APP"; then
     echo "The app contains a path from this Mac." >&2
     exit 1
 fi
