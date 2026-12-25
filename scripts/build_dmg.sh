@@ -10,8 +10,10 @@ VERSION="1.0.0"
 cd "$ROOT"
 BUILD="$(git rev-list --count HEAD)"
 
-swift build -c release -j 4 --product GamboraApp
-BIN="$(swift build -c release --show-bin-path)"
+# Source paths compiled into messages must not name the machine that built them.
+FLAGS=(-Xcc "-ffile-prefix-map=$ROOT=." -Xcxx "-ffile-prefix-map=$ROOT=." -Xswiftc -file-prefix-map -Xswiftc "$ROOT=.")
+swift build -c release -j 4 --product GamboraApp "${FLAGS[@]}"
+BIN="$(swift build -c release --show-bin-path "${FLAGS[@]}")"
 
 rm -rf "$APP" "$DMG" "$DMG.sha256"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -62,6 +64,10 @@ plutil -lint "$APP/Contents/Info.plist"
 codesign --force --deep --sign - "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 test "$(lipo -archs "$APP/Contents/MacOS/Gambora")" = "arm64"
+if grep -rlaF "$HOME" "$APP"; then
+    echo "The app contains a path from this Mac." >&2
+    exit 1
+fi
 
 SCRATCH="$(mktemp -d)"
 trap 'rm -rf "$SCRATCH"' EXIT
