@@ -5,15 +5,18 @@ import simd
 /// Procedural Staunton pieces. One unit is one board square; every piece stands on y = 0 and the knight faces +x.
 enum PieceMeshes {
     /// Built once, in parallel, the first time any renderer needs them.
-    static let all: [MeshData] = {
+    static let all = make(light: false)
+    static let light = make(light: true)
+
+    private static func make(light: Bool) -> [MeshData] {
         nonisolated(unsafe) var result = [MeshData](repeating: MeshData(), count: PieceKind.allCases.count)
         let lock = NSLock()
         DispatchQueue.concurrentPerform(iterations: result.count) { i in
-            let mesh = build(PieceKind(rawValue: i)!)
+            let mesh = MeshDetail.$isLight.withValue(light) { build(PieceKind(rawValue: i)!) }
             lock.withLock { result[i] = mesh }
         }
         return result
-    }()
+    }
 
     /// Height and base radius, used for picking and labels.
     static func size(_ kind: PieceKind) -> (height: Float, radius: Float) {

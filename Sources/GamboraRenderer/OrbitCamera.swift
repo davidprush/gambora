@@ -33,8 +33,8 @@ public enum CameraPreset: Int, CaseIterable, Codable, Sendable, Identifiable {
         case .white: return (9, 37, 1.0, -0.45)
         case .black: return (189, 37, 1.0, -0.45)
         case .overhead: return (turn, 83, 0.93, -0.2)
-        case .cinematic: return (turn + 7, 9.5, 1.32, 0.75)
-        case .free: return (turn + 36, 27, 1.5, 0.15)
+        case .cinematic: return (turn + 7, 9.5, 1.12, 0.55)
+        case .free: return (turn + 36, 27, 1.0, -0.3)
         }
     }
 }
@@ -174,6 +174,7 @@ public struct OrbitCamera: Equatable, Sendable {
         public var piece: Square?
         /// Square where the ray meets the board itself.
         public var board: Square?
+        public init() {}
     }
 
     /// Finds what lies under a point given in unit view coordinates with a top-left origin.

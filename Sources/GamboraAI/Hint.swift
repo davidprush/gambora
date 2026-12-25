@@ -84,8 +84,8 @@ public struct Hint: Sendable, Equatable {
             detail = "The \(name.lowercased()) leaves the back rank for \(square)." + follow
         } else {
             motif = .improve
-            headline = "\(notation) improves the \(name.lowercased())"
-            detail = "The \(name.lowercased()) stands better on \(square)." + follow
+            headline = "\(notation) is the best move"
+            detail = "No tactic here. The search prefers the \(name.lowercased()) on \(square)." + follow
         }
     }
 

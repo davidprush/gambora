@@ -28,6 +28,11 @@ struct MeshData {
     }
 }
 
+/// Pieces come in two levels: fine for close views and portraits, light for the whole board.
+enum MeshDetail {
+    @TaskLocal static var isLight = false
+}
+
 /// A silhouette drawn from the axis outward and upward, then revolved. Corners sharper than 35 degrees stay crisp.
 struct Profile {
     private(set) var points: [Vec2] = []
@@ -84,7 +89,31 @@ struct Profile {
         }
     }
 
+    /// Drops points where the outline hardly bends.
+    private func simplified() -> Profile {
+        guard points.count > 4 else { return self }
+        var kept = self
+        kept.points = [points[0]]
+        kept.accents = [accents[0]]
+        for i in 1..<points.count {
+            let isLast = i == points.count - 1
+            if !isLast, accents[i] == accents[i + 1], accents[i] == kept.accents.last! || kept.points.count == 1 {
+                let a = kept.points.last!, d = simd_normalize(points[i + 1] - a)
+                var bend: Float = 0
+                for j in (points[...i].lastIndex(of: a) ?? 0)...i { bend = max(bend, abs((points[j] - a).x * d.y - (points[j] - a).y * d.x)) }
+                if bend < 0.0011 { continue }
+            }
+            kept.points.append(points[i])
+            kept.accents.append(accents[i])
+        }
+        return kept
+    }
+
     func revolved(segments: Int = 96) -> MeshData {
+        MeshDetail.isLight ? simplified().spun(segments: max(16, segments * 9 / 16)) : spun(segments: segments)
+    }
+
+    private func spun(segments: Int) -> MeshData {
         var rows = [(p: Vec2, n: Vec2, accent: Bool)]()
         func normal(_ i: Int) -> Vec2 {
             let d = points[i + 1] - points[i]
@@ -162,7 +191,8 @@ enum Shape {
 
 enum SurfaceNets {
     /// Turns a distance field into a smooth mesh. Vertices are pulled onto the true surface and take the field's gradient as normal.
-    static func mesh(low: Vec3, high: Vec3, cell: Float, accent: Float = 0, field: (Vec3) -> Float) -> MeshData {
+    static func mesh(low: Vec3, high: Vec3, cell fine: Float, accent: Float = 0, field: (Vec3) -> Float) -> MeshData {
+        let cell = MeshDetail.isLight ? fine * 2.0 : fine
         let n = SIMD3<Int>(Int(((high.x - low.x) / cell).rounded(.up)) + 1, Int(((high.y - low.y) / cell).rounded(.up)) + 1,
                            Int(((high.z - low.z) / cell).rounded(.up)) + 1)
         let sx = 1, sy = n.x, sz = n.x * n.y

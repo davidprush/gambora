@@ -38,23 +38,26 @@ struct PieceOut {
 
 // MARK: Noise
 
+typedef texture3d<float> Volume;
+
 static float hash31(float3 p) {
     p = fract(p * 0.1031);
     p += dot(p, p.zyx + 31.32);
     return fract((p.x + p.y) * p.z);
 }
 
-static float noise3(float3 p) {
+// Smooth noise read from a small repeating volume of random values, which is far cheaper than hashing eight corners.
+static float noise3(Volume volume, float3 p) {
+    constexpr sampler wrap(coord::normalized, filter::linear, address::repeat);
     float3 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(hash31(i), hash31(i + float3(1, 0, 0)), f.x), mix(hash31(i + float3(0, 1, 0)), hash31(i + float3(1, 1, 0)), f.x), f.y),
-               mix(mix(hash31(i + float3(0, 0, 1)), hash31(i + float3(1, 0, 1)), f.x), mix(hash31(i + float3(0, 1, 1)), hash31(i + float3(1, 1, 1)), f.x), f.y), f.z);
+    return volume.sample(wrap, (i + f + 0.5) / 64.0).r;
 }
 
-static float fbm(float3 p, int octaves) {
+static float fbm(Volume volume, float3 p, int octaves) {
     float sum = 0.0, scale = 0.5;
     for (int i = 0; i < octaves; i++) {
-        sum += noise3(p) * scale;
+        sum += noise3(volume, p) * scale;
         p = p * 2.03 + 17.1;
         scale *= 0.5;
     }
@@ -62,12 +65,12 @@ static float fbm(float3 p, int octaves) {
 }
 
 // Wood with growth rings along z and fine pores. The result runs from 0 (pale) to 1 (dark line).
-static float wood(float3 p, float rings) {
-    float warp = fbm(p * float3(1.6, 1.6, 0.35), 3) * 1.5;
+static float wood(Volume volume, float3 p, float rings) {
+    float warp = fbm(volume, p * float3(1.6, 1.6, 0.35), 3) * 1.5;
     float ring = fract((p.x * 0.9 + p.y * 0.55 + warp) * rings);
     ring = smoothstep(0.0, 0.7, ring) * (1.0 - smoothstep(0.82, 1.0, ring));
-    float pores = noise3(p * float3(70.0, 70.0, 5.0));
-    return saturate(ring * 0.65 + pores * 0.22 + fbm(p * float3(5.0, 5.0, 0.8), 2) * 0.3);
+    float pores = noise3(volume, p * float3(70.0, 70.0, 5.0));
+    return saturate(ring * 0.65 + pores * 0.22 + fbm(volume, p * float3(5.0, 5.0, 0.8), 2) * 0.3);
 }
 
 // MARK: Lighting
@@ -121,7 +124,9 @@ static float3 brdf(Surface s, float3 n, float3 v, float3 l, float3 f0) {
 static float shadowAt(constant Frame &frame, depth2d<float> map, float3 world, float3 n, float2 pixel) {
     constexpr sampler compare(coord::normalized, filter::linear, address::clamp_to_edge, compare_func::less_equal);
     constexpr sampler plain(coord::normalized, filter::nearest, address::clamp_to_edge);
-    float slope = 1.0 - saturate(dot(n, frame.light.xyz));
+    float facing = dot(n, frame.light.xyz);
+    if (facing < -0.35) return 0.0;
+    float slope = 1.0 - saturate(facing);
     float4 p = frame.lightViewProjection * float4(world + n * (0.012 + 0.022 * slope), 1);
     float2 uv = p.xy * float2(0.5, -0.5) + 0.5;
     if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
@@ -129,12 +134,13 @@ static float shadowAt(constant Frame &frame, depth2d<float> map, float3 world, f
     float turn = 6.2832 * fract(52.9829189 * fract(dot(floor(pixel), float2(0.06711056, 0.00583715))));
     // Look for what blocks the light, then blur more the further away it is.
     float blockers = 0.0, depth = 0.0;
-    for (int i = 0; i < 10; i++) {
-        float r = sqrt((float(i) + 0.5) / 10.0) * 0.016, a = float(i) * 2.399963 + turn;
+    for (int i = 0; i < 8; i++) {
+        float r = sqrt((float(i) + 0.5) / 8.0) * 0.016, a = float(i) * 2.399963 + turn;
         float z = map.sample(plain, uv + float2(cos(a), sin(a)) * r);
         if (z < p.z - 0.0008) { blockers += 1.0; depth += z; }
     }
     if (blockers < 0.5) return 1.0;
+    if (blockers > 7.5) return 0.0;
     float gap = max(p.z - depth / blockers, 0.0);
     float radius = clamp(0.0011 + gap * 0.085, 0.0014, 0.0125);
     float lit = 0.0;
@@ -161,18 +167,18 @@ static float3 shade(constant Frame &frame, Surface s, float3 n, float3 v, float 
 
 // MARK: Pieces
 
-static Surface material(int id, float3 local, float side) {
+static Surface material(Volume volume, int id, float3 local, float side) {
     Surface s;
     s.metal = 0.0; s.clear = 0.0; s.warmth = 0.0;
     switch (id) {
     case 0: {                                   // ivory
-        float grain = fbm(local * float3(9.0, 2.2, 9.0) + 3.0, 3);
+        float grain = fbm(volume, local * float3(9.0, 2.2, 9.0) + 3.0, 3);
         s.albedo = mix(float3(0.72, 0.625, 0.475), float3(0.83, 0.76, 0.625), grain);
         s.roughness = 0.27; s.warmth = 1.0;
         break;
     }
     case 1: {                                   // obsidian
-        float vein = smoothstep(0.56, 0.72, fbm(local * 5.0 + 8.0, 4));
+        float vein = smoothstep(0.56, 0.72, fbm(volume, local * 5.0 + 8.0, 3) * 1.07);
         s.albedo = mix(float3(0.022, 0.021, 0.024), float3(0.075, 0.056, 0.042), vein);
         s.roughness = 0.20;
         break;
@@ -187,13 +193,13 @@ static Surface material(int id, float3 local, float side) {
         s.albedo = float3(0.10, 0.16, 0.30); s.roughness = 0.05; s.clear = 1.0;
         break;
     case 5: {                                   // boxwood
-        float g = wood(local * float3(2.2, 2.2, 1.0).xzy + side * 3.0, 3.4);
+        float g = wood(volume, local * float3(2.2, 2.2, 1.0).xzy + side * 3.0, 3.4);
         s.albedo = mix(float3(0.80, 0.58, 0.32), float3(0.55, 0.335, 0.14), g);
         s.roughness = 0.34;
         break;
     }
     case 6: {                                   // rosewood
-        float g = wood(local * float3(2.2, 2.2, 1.0).xzy + side * 3.0, 4.0);
+        float g = wood(volume, local * float3(2.2, 2.2, 1.0).xzy + side * 3.0, 4.0);
         s.albedo = mix(float3(0.20, 0.072, 0.034), float3(0.055, 0.020, 0.012), g);
         s.roughness = 0.29;
         break;
@@ -225,7 +231,7 @@ vertex PieceOut pieceVertex(uint vid [[vertex_id]], uint iid [[instance_id]], co
 }
 
 fragment float4 pieceFragment(PieceOut in [[stage_in]], constant Frame &frame [[buffer(1)]], constant uint &mirrored [[buffer(3)]],
-                              depth2d<float> shadowMap [[texture(0)]]) {
+                              depth2d<float> shadowMap [[texture(0)]], Volume volume [[texture(4)]]) {
     int id = int((in.accent > 0.5 ? in.info.y : in.info.x) + 0.5);
     if (id >= 20) return float4(in.tint.rgb * in.info.z, in.info.z);
     float3 n = normalize(in.normal);
@@ -233,7 +239,7 @@ fragment float4 pieceFragment(PieceOut in [[stage_in]], constant Frame &frame [[
     if (mirrored) eye.y = -eye.y;
     float3 v = normalize(eye - in.world);
     if (dot(n, v) < 0.0) n = normalize(n - v * dot(n, v) * 1.02);
-    Surface s = material(id, in.local, in.info.w);
+    Surface s = material(volume, id, in.local, in.info.w);
     // Close to the board less light arrives from below.
     float ambient = mix(0.42, 1.0, smoothstep(-0.02, 0.42, in.world.y + max(n.y, 0.0) * 0.12));
     float shadow = shadowAt(frame, shadowMap, in.world, n, in.position.xy);
@@ -322,7 +328,7 @@ vertex BoardOut boardVertex(uint vid [[vertex_id]], const device VertexIn *verti
 static float band(float d, float width, float pixel) { return 1.0 - smoothstep(width - pixel, width + pixel, d); }
 
 fragment float4 boardFragment(BoardOut in [[stage_in]], constant Frame &frame [[buffer(1)]], depth2d<float> shadowMap [[texture(0)]],
-                              texture2d<float> mirror [[texture(1)]], texture2d<float> glyphs [[texture(2)]]) {
+                              texture2d<float> mirror [[texture(1)]], texture2d<float> glyphs [[texture(2)]], Volume volume [[texture(4)]]) {
     float3 p = in.world;
     float3 n = normalize(in.normal);
     float3 v = normalize(frame.camera.xyz - p);
@@ -341,7 +347,7 @@ fragment float4 boardFragment(BoardOut in [[stage_in]], constant Frame &frame [[
     bool along = abs(p.x) > abs(p.z);
     float3 grain = along ? float3(p.x, p.y, p.z) : float3(p.z + 9.0, p.y, p.x);
     float3 frameLight, frameDark, squareLight, squareDark;
-    float w = wood(grain * float3(1.7, 1.7, 0.55), 2.1);
+    float w = playing ? 0.0 : wood(volume, grain * float3(1.7, 1.7, 0.55), 2.1);
     if (style == 0) { frameLight = float3(0.36, 0.185, 0.095); frameDark = float3(0.155, 0.070, 0.036); }
     else if (style == 1) { frameLight = float3(0.060, 0.064, 0.078); frameDark = float3(0.030, 0.032, 0.040); }
     else { frameLight = float3(0.27, 0.130, 0.062); frameDark = float3(0.105, 0.046, 0.024); }
@@ -357,20 +363,20 @@ fragment float4 boardFragment(BoardOut in [[stage_in]], constant Frame &frame [[
         // Each square is its own piece of veneer or stone.
         float3 q = float3(p.x + seed * 21.0, seed * 13.0, p.z + seed * 7.0);
         if (style == 1) {
-            float vein = fbm(q * 1.6, 4), thin = 1.0 - smoothstep(0.0, 0.035, abs(fbm(q * 0.9 + 5.0, 4) - 0.48));
+            float vein = fbm(volume, q * 1.6, 4), thin = 1.0 - smoothstep(0.0, 0.035, abs(fbm(volume, q * 0.9 + 5.0, 4) - 0.48));
             squareLight = mix(float3(0.42, 0.45, 0.50), float3(0.56, 0.59, 0.63), vein) + thin * 0.06;
             squareDark = mix(float3(0.020, 0.024, 0.036), float3(0.050, 0.058, 0.080), vein) + thin * float3(0.05, 0.06, 0.09);
             s.roughness = 0.17; polish = 1.35;
         } else {
-            float g = wood(float3(q.z * 0.9, q.y, q.x * 0.5), 1.5);
+            float g = wood(volume, float3(q.z * 0.9, q.y, q.x * 0.5), 1.5);
             if (style == 0) {
                 squareLight = mix(float3(0.70, 0.52, 0.335), float3(0.51, 0.345, 0.195), g);
-                float slate = fbm(q * float3(2.4, 2.0, 7.0), 4);
+                float slate = fbm(volume, q * float3(2.4, 2.0, 7.0), 4);
                 squareDark = mix(float3(0.070, 0.090, 0.128), float3(0.145, 0.172, 0.222), slate);
                 s.roughness = light ? 0.29 : 0.34;
             } else {
                 squareLight = mix(float3(0.80, 0.635, 0.43), float3(0.655, 0.475, 0.28), g);
-                squareDark = mix(float3(0.285, 0.138, 0.066), float3(0.125, 0.055, 0.028), wood(float3(q.z, q.y, q.x * 0.5), 2.2));
+                squareDark = mix(float3(0.285, 0.138, 0.066), float3(0.125, 0.055, 0.028), wood(volume, float3(q.z, q.y, q.x * 0.5), 2.2));
                 s.roughness = 0.29;
             }
         }

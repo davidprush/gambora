@@ -62,7 +62,7 @@ public enum ShadowQuality: String, CaseIterable, Codable, Sendable, Identifiable
     public var id: String { rawValue }
     public var title: String { rawValue.capitalized }
     var mapSize: Int { [1024, 2048, 4096][ShadowQuality.allCases.firstIndex(of: self)!] }
-    var taps: Float { [12, 20, 32][ShadowQuality.allCases.firstIndex(of: self)!] }
+    var taps: Float { [8, 14, 22][ShadowQuality.allCases.firstIndex(of: self)!] }
 }
 
 /// Everything about the look that is not part of the game.

@@ -47,6 +47,8 @@ public final class SceneRenderer: @unchecked Sendable {
     }
 
     public let device: MTLDevice
+    /// Seconds the GPU spent on the last still picture.
+    public private(set) var lastGPUTime = 0.0
     let queue: MTLCommandQueue
     private let piecePipeline: MTLRenderPipelineState
     private let mirrorPipeline: MTLRenderPipelineState
@@ -61,13 +63,18 @@ public final class SceneRenderer: @unchecked Sendable {
     private let depthRead: MTLDepthStencilState
     private let depthOff: MTLDepthStencilState
     private let pieces: [GPUMesh]
+    /// About a sixth of the triangles, for the whole-board view, the shadows and the reflections.
+    private let lightPieces: [GPUMesh]
     private let boardMesh: GPUMesh
     private let dashMesh: GPUMesh
     private let arrowMesh: GPUMesh
     private let glyphs: MTLTexture
     private let blank: MTLTexture
 
+    private let volume: MTLTexture
     private var shadowMap: MTLTexture?
+    /// Pieces already drawn into the shadow map. Turning the camera does not move shadows, so the map is kept.
+    private var shadowedPieces: [PieceInstance]?
     private var targets: Targets?
 
     private struct Targets {
@@ -134,6 +141,8 @@ public final class SceneRenderer: @unchecked Sendable {
             return GPUMesh(vertices: v, indices: i, count: mesh.indices.count)
         }
         pieces = try PieceMeshes.all.map(upload)
+        lightPieces = try PieceMeshes.light.map(upload)
+        volume = try SceneRenderer.makeVolume(device)
         boardMesh = try upload(PieceMeshes.board(half: BoardGeometry.half, thickness: BoardGeometry.thickness))
         dashMesh = try upload(PieceMeshes.dash())
         arrowMesh = try upload(PieceMeshes.arrow())
@@ -156,6 +165,28 @@ public final class SceneRenderer: @unchecked Sendable {
     }
 
     /// The sixteen board letters in one strip: a to h, then 1 to 8.
+    /// Repeating volume of random values behind the wood grain, stone veins and ivory.
+    private static func makeVolume(_ device: MTLDevice) throws -> MTLTexture {
+        let side = 64, d = MTLTextureDescriptor()
+        d.textureType = .type3D
+        d.pixelFormat = .r16Unorm
+        d.width = side
+        d.height = side
+        d.depth = side
+        d.usage = .shaderRead
+        d.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: d) else { throw Failure.noTexture }
+        var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+        let values = (0..<side * side * side).map { _ -> UInt16 in
+            state ^= state << 13
+            state ^= state >> 7
+            state ^= state << 17
+            return UInt16(truncatingIfNeeded: state >> 32)
+        }
+        texture.replace(region: MTLRegionMake3D(0, 0, 0, side, side, side), mipmapLevel: 0, slice: 0, withBytes: values, bytesPerRow: side * 2, bytesPerImage: side * side * 2)
+        return texture
+    }
+
     private static func makeGlyphs(_ device: MTLDevice, _ queue: MTLCommandQueue) throws -> MTLTexture {
         let cell = 128, width = cell * 16
         var pixels = [UInt8](repeating: 0, count: width * cell)
@@ -188,6 +219,7 @@ public final class SceneRenderer: @unchecked Sendable {
 
     private func prepare(width: Int, height: Int, shadow: Int) throws -> Targets {
         if shadowMap?.width != shadow {
+            shadowedPieces = nil
             shadowMap = try SceneRenderer.texture(device, .depth32Float, shadow, shadow, usage: [.renderTarget, .shaderRead])
         }
         if let targets, targets.width == width, targets.height == height { return targets }
@@ -218,7 +250,8 @@ public final class SceneRenderer: @unchecked Sendable {
         return m * Mat4.scale(Vec3(repeating: item.scale))
     }
 
-    private func batches(_ scene: BoardScene, style: RenderStyle) -> (solid: [Batch], clear: [Batch], markers: [Batch]) {
+    private func batches(_ scene: BoardScene, style: RenderStyle, fine: Bool) -> (solid: [Batch], clear: [Batch], markers: [Batch]) {
+        let meshes = fine ? pieces : lightPieces
         var solid = [Batch](), clear = [Batch](), markers = [Batch]()
         for kind in PieceKind.allCases {
             var opaque = [Instance](), faded = [Instance]()
@@ -227,8 +260,8 @@ public final class SceneRenderer: @unchecked Sendable {
                 let instance = Instance(model: SceneRenderer.model(item), info: Vec4(m.body, m.accent, item.alpha, Float(index % 7)))
                 if item.alpha < 1 || style.pieces == .crystal { faded.append(instance) } else { opaque.append(instance) }
             }
-            if !opaque.isEmpty { solid.append(Batch(mesh: pieces[kind.rawValue], items: opaque)) }
-            if !faded.isEmpty { clear.append(Batch(mesh: pieces[kind.rawValue], items: faded)) }
+            if !opaque.isEmpty { solid.append(Batch(mesh: meshes[kind.rawValue], items: opaque)) }
+            if !faded.isEmpty { clear.append(Batch(mesh: meshes[kind.rawValue], items: faded)) }
         }
         if let arc = scene.arc {
             let gold = Vec4(1.0, 0.70, 0.20, 1)
@@ -294,7 +327,9 @@ public final class SceneRenderer: @unchecked Sendable {
             let words = bytes.bindMemory(to: UInt32.self)
             for (square, mark) in scene.marks where (0..<64).contains(square) { words[square] = mark.rawValue }
         }
-        let batches = batches(scene, style: style)
+        let light = batches(scene, style: style, fine: false)
+        let isClose = bare || camera.zoom > 1.5
+        let batches = isClose ? batches(scene, style: style, fine: true) : light
 
         // Shadow map.
         let shadowPass = MTLRenderPassDescriptor()
@@ -302,12 +337,13 @@ public final class SceneRenderer: @unchecked Sendable {
         shadowPass.depthAttachment.loadAction = .clear
         shadowPass.depthAttachment.storeAction = .store
         shadowPass.depthAttachment.clearDepth = 1
-        if let encoder = buffer.makeRenderCommandEncoder(descriptor: shadowPass) {
+        if shadowedPieces != scene.pieces, let encoder = buffer.makeRenderCommandEncoder(descriptor: shadowPass) {
+            shadowedPieces = scene.pieces
             encoder.setRenderPipelineState(shadowPipeline)
             encoder.setDepthStencilState(depthWrite)
             encoder.setDepthBias(0.6, slopeScale: 1.6, clamp: 0.01)
             encoder.setVertexBytes(&frame, length: MemoryLayout<Frame>.stride, index: 1)
-            draw(batches.solid + batches.clear, encoder)
+            draw(light.solid + light.clear, encoder)
             encoder.endEncoding()
         }
 
@@ -323,10 +359,10 @@ public final class SceneRenderer: @unchecked Sendable {
             mirrorPass.depthAttachment.storeAction = .dontCare
             mirrorPass.depthAttachment.clearDepth = 1
             if let encoder = buffer.makeRenderCommandEncoder(descriptor: mirrorPass) {
-                encodePieces(encoder, &frame, mirrorPipeline, batches.solid + batches.markers, mirrored: 1)
-                if !batches.clear.isEmpty {
-                    encodePieces(encoder, &frame, mirrorDepthPipeline, batches.clear, mirrored: 1)
-                    encodePieces(encoder, &frame, mirrorPipeline, batches.clear, mirrored: 1)
+                encodePieces(encoder, &frame, mirrorPipeline, light.solid + light.markers, mirrored: 1)
+                if !light.clear.isEmpty {
+                    encodePieces(encoder, &frame, mirrorDepthPipeline, light.clear, mirrored: 1)
+                    encodePieces(encoder, &frame, mirrorPipeline, light.clear, mirrored: 1)
                 }
                 encoder.endEncoding()
             }
@@ -357,6 +393,7 @@ public final class SceneRenderer: @unchecked Sendable {
             encoder.setFragmentTexture(shadowMap, index: 0)
             encoder.setFragmentTexture(style.reflections ? targets.mirror : blank, index: 1)
             encoder.setFragmentTexture(glyphs, index: 2)
+            encoder.setFragmentTexture(volume, index: 4)
             encoder.setVertexBuffer(boardMesh.vertices, offset: 0, index: 0)
             encoder.drawIndexedPrimitives(type: .triangle, indexCount: boardMesh.count, indexType: .uint32, indexBuffer: boardMesh.indices, indexBufferOffset: 0)
         }
@@ -370,6 +407,8 @@ public final class SceneRenderer: @unchecked Sendable {
 
     private func encodePieces(_ encoder: MTLRenderCommandEncoder, _ frame: inout Frame, _ pipeline: MTLRenderPipelineState, _ batches: [Batch], mirrored: UInt32) {
         var flag = mirrored
+        encoder.setFrontFacing(mirrored == 1 ? .clockwise : .counterClockwise)
+        encoder.setCullMode(.back)
         encoder.setRenderPipelineState(pipeline)
         encoder.setDepthStencilState(depthWrite)
         encoder.setVertexBytes(&frame, length: MemoryLayout<Frame>.stride, index: 1)
@@ -377,6 +416,7 @@ public final class SceneRenderer: @unchecked Sendable {
         encoder.setVertexBytes(&flag, length: 4, index: 3)
         encoder.setFragmentBytes(&flag, length: 4, index: 3)
         encoder.setFragmentTexture(shadowMap, index: 0)
+        encoder.setFragmentTexture(volume, index: 4)
         draw(batches, encoder)
     }
 
@@ -391,6 +431,7 @@ public final class SceneRenderer: @unchecked Sendable {
         buffer.commit()
         buffer.waitUntilCompleted()
         if let error = buffer.error { throw error }
+        lastGPUTime = buffer.gpuEndTime - buffer.gpuStartTime
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         output.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
         let info = CGBitmapInfo.byteOrder32Little.rawValue | (bare ? CGImageAlphaInfo.premultipliedFirst : .noneSkipFirst).rawValue
@@ -403,20 +444,21 @@ public final class SceneRenderer: @unchecked Sendable {
     }
 
     /// Portrait of one piece for the promotion picker, captured pieces and the app icon.
-    public func portrait(_ piece: Piece, style: RenderStyle, size: Int) throws -> CGImage {
+    public func portrait(_ piece: Piece, style: RenderStyle, size: Int, fills: Bool = false) throws -> CGImage {
         var scene = BoardScene()
         scene.pieces = [PieceInstance(piece: piece, position: SIMD3(0, 0, 0))]
         let height = PieceMeshes.size(piece.kind).height
         var camera = OrbitCamera(preset: .white)
-        camera.frame(height: height, yaw: piece.side == .white ? 0.12 : .pi + 0.12)
+        // Side by side, a rook should still look smaller than a queen.
+        camera.frame(height: height, span: fills ? height : (height + 1.7) / 2, yaw: piece.side == .white ? 0.12 : .pi + 0.12)
         return try image(scene, camera: camera, style: style, width: size, height: size, bare: true)
     }
 }
 
 extension OrbitCamera {
     /// Close view of a single piece at the centre of the board.
-    mutating func frame(height: Float, yaw: Float) {
-        current = Pose(yaw: yaw, pitch: 0.24, zoom: OrbitCamera.baseDistance * 1.42 / (height * 2.35), height: height * 0.50)
+    mutating func frame(height: Float, span: Float, yaw: Float) {
+        current = Pose(yaw: yaw, pitch: 0.24, zoom: OrbitCamera.baseDistance * 1.42 / (span * 2.35), height: height * 0.50)
         goal = current
     }
 }

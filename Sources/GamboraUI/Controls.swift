@@ -70,7 +70,7 @@ struct AppButton: ButtonStyle {
             .font(.system(size: 13, weight: .semibold))
             .lineLimit(1)
             .foregroundStyle(kind == .primary ? Color.white : kind == .danger ? palette.red : palette.text)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, wide ? 6 : 14)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: 34)
             .background(kind == .primary ? palette.accent : palette.raised, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(kind == .primary ? Color.clear : palette.border))
