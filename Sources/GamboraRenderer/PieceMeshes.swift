@@ -100,13 +100,15 @@ enum PieceMeshes {
         p.line(0, 0.795)
         var mesh = p.revolved()
         // Mitre with its slanted cut.
-        let tilt = Mat4.rotation(0.62, axis: Vec3(0, 0, 1))
+        let tilt = Mat4.rotation(-0.72, axis: Vec3(0, 0, 1))
         mesh.append(SurfaceNets.mesh(low: Vec3(-0.20, 0.72, -0.20), high: Vec3(0.20, 1.21, 0.20), cell: 0.0075) { q in
-            var d = Shape.stroke(q, Vec3(0, 0.905, 0), Vec3(0, 1.150, 0), 0.156, 0.026)
+            // Pointed oval: an egg shape joined to a slim tip.
+            var d = Shape.ellipsoid(q - Vec3(0, 0.945, 0), Vec3(0.152, 0.205, 0.152))
+            d = Shape.join(d, Shape.stroke(q, Vec3(0, 1.08, 0), Vec3(0, 1.168, 0), 0.066, 0.022), 0.05)
             d = Shape.join(d, Shape.stroke(q, Vec3(0, 0.76, 0), Vec3(0, 0.86, 0), 0.09, 0.12), 0.05)
-            let r = q - Vec3(0.115, 1.035, 0)
+            let r = q - Vec3(0.092, 1.045, 0)
             let s = tilt.transpose * Vec4(r, 0)
-            return Shape.cut(d, Shape.box(Vec3(s.x, s.y, s.z), Vec3(0.017, 0.130, 0.30), round: 0.004), 0.010)
+            return Shape.cut(d, Shape.box(Vec3(s.x, s.y, s.z), Vec3(0.016, 0.115, 0.30), round: 0.004), 0.008)
         })
         var tip = Profile(0, 1.165)
         tip.accent = true
@@ -181,10 +183,10 @@ enum PieceMeshes {
         var mesh = p.revolved()
 
         // Crest line of the neck, from the forelock down to the withers. Each lock of the mane grows out of it.
-        let crest: [Vec2] = [Vec2(0.055, 1.050), Vec2(-0.010, 1.062), Vec2(-0.075, 1.020), Vec2(-0.128, 0.945), Vec2(-0.165, 0.855),
-                             Vec2(-0.188, 0.755), Vec2(-0.200, 0.650), Vec2(-0.200, 0.545)]
-        let sweepBack: [Vec2] = [Vec2(0.115, 0.985), Vec2(-0.075, 1.095), Vec2(-0.150, 1.035), Vec2(-0.200, 0.945), Vec2(-0.232, 0.845),
-                                 Vec2(-0.250, 0.735), Vec2(-0.256, 0.625), Vec2(-0.245, 0.515)]
+        let crest: [Vec2] = [Vec2(0.040, 1.045), Vec2(-0.020, 1.052), Vec2(-0.070, 1.022), Vec2(-0.110, 0.970), Vec2(-0.140, 0.905), Vec2(-0.162, 0.835),
+                             Vec2(-0.178, 0.760), Vec2(-0.188, 0.685), Vec2(-0.194, 0.610), Vec2(-0.194, 0.535)]
+        let sweepBack: [Vec2] = [Vec2(0.108, 0.985), Vec2(-0.092, 1.040), Vec2(-0.150, 0.985), Vec2(-0.186, 0.915), Vec2(-0.211, 0.840), Vec2(-0.229, 0.762),
+                                 Vec2(-0.241, 0.683), Vec2(-0.247, 0.604), Vec2(-0.246, 0.524), Vec2(-0.232, 0.445)]
         func at(_ v: Vec2, _ z: Float = 0) -> Vec3 { Vec3(v.x, v.y, z) }
 
         mesh.append(SurfaceNets.mesh(low: Vec3(-0.30, 0.22, -0.23), high: Vec3(0.36, 1.23, 0.23), cell: 0.0078) { q in
@@ -197,7 +199,7 @@ enum PieceMeshes {
             d = Shape.join(d, Shape.stroke(s, Vec3(0.010, 0.360, 0), Vec3(-0.030, 0.560, 0), 0.186, 0.168), 0.08)
             d = Shape.join(d, Shape.sphere(s, Vec3(0.070, 0.480, 0), 0.142), 0.10)
             d = Shape.join(d, Shape.stroke(s, Vec3(-0.035, 0.560, 0), Vec3(-0.055, 0.780, 0), 0.160, 0.136), 0.06)
-            d = Shape.join(d, Shape.stroke(s, Vec3(-0.055, 0.780, 0), Vec3(0.010, 0.945, 0), 0.134, 0.112), 0.06)
+            d = Shape.join(d, Shape.stroke(s, Vec3(-0.055, 0.780, 0), Vec3(0.010, 0.945, 0), 0.126, 0.104), 0.06)
 
             // Skull, cheek and tapering muzzle.
             d = Shape.join(d, Shape.stroke(s, Vec3(0.020, 0.950, 0), Vec3(0.235, 0.765, 0), 0.106, 0.064), 0.03)
@@ -222,7 +224,7 @@ enum PieceMeshes {
 
             // Mane.
             let thin = Vec3(q.x, q.y, q.z * 1.9)
-            for i in 0..<crest.count { d = Shape.join(d, Shape.stroke(thin, at(crest[i]), at(sweepBack[i]), 0.060, 0.016), 0.012) }
+            for i in 0..<crest.count { d = Shape.join(d, Shape.stroke(thin, at(crest[i]), at(sweepBack[i]), 0.056, 0.024), 0.016) }
             return d * 0.72
         })
         return mesh

@@ -140,6 +140,11 @@ enum Shape {
         return simd_length(simd_max(q, Vec3(repeating: 0))) + min(max(q.x, max(q.y, q.z)), 0) - r
     }
 
+    @inline(__always) static func ellipsoid(_ p: Vec3, _ r: Vec3) -> Float {
+        let k = simd_length(p / r)
+        return k * (k - 1) / max(simd_length(p / (r * r)), 1e-4)
+    }
+
     /// Upright cylinder between two heights.
     @inline(__always) static func cylinder(_ p: Vec3, radius: Float, from: Float, to: Float, round r: Float) -> Float {
         let mid = (from + to) / 2
