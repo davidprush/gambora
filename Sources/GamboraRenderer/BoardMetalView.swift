@@ -194,7 +194,8 @@ public final class BoardMetalView: MTKView, MTKViewDelegate {
     }
 
     override public func mouseUp(with event: NSEvent) {
-        if dragged { endDrag(event) } else { source?.clicked(at: point(event), size: bounds.size) }
+        // The second half of a double-click is ignored. It would play a move when a legal square lies behind the piece just picked.
+        if dragged { endDrag(event) } else if event.clickCount < 2 { source?.clicked(at: point(event), size: bounds.size) }
         wake()
     }
 

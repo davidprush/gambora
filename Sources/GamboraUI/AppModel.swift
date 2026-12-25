@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import GamboraAI
+import GamboraAudio
 import GamboraCore
 import GamboraNet
 import GamboraRenderer
@@ -48,7 +49,7 @@ public final class AppModel: ObservableObject {
     public let board = BoardController()
     public let lan: LANSession
     public let replay: ReplayModel
-    let sound = SoundPlayer()
+    public let sound: SoundPlayer
 
     @Published public var tab = AppTab.play {
         // Bonjour looks for matches only while the LAN page is open, or while a join is under way.
@@ -100,11 +101,14 @@ public final class AppModel: ObservableObject {
     private var links: Set<AnyCancellable> = []
     /// Tests turn background work and sound off.
     private let isQuiet: Bool
+    /// The game that is set up at launch makes no sound.
+    private var isReady = false
 
     public init(settings given: AppSettings? = nil, archive: ArchiveStore? = nil, quiet: Bool = false) {
         let settings = given ?? AppSettings()
         self.settings = settings
         isQuiet = quiet
+        sound = SoundPlayer(isSilent: quiet)
         lan = LANSession()
         player = ChessAI(tableBits: 19)
         analyst = ChessAI(tableBits: 17)
@@ -115,15 +119,21 @@ public final class AppModel: ObservableObject {
         settings.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { self?.refreshMarks() }
         }.store(in: &links)
+        settings.$values.map(\.audio).removeDuplicates().sink { [weak self] in self?.sound.settings = $0 }.store(in: &links)
+        replay.onLanding = { [weak self] played, ending in
+            guard let self else { return }
+            self.sound.playReplay(SoundEvent.sounds(for: played, ending: ending), pan: self.replay.board.pan(of: played.move.to))
+        }
         replay.onBranch = { [weak self] game in self?.branch(game) }
         lan.onChange = { [weak self] in self?.lanChanged() }
         lan.onEvent = { [weak self] event in self?.lanEvent(event) }
         board.onClick = { [weak self] hit in self?.click(hit) }
-        board.isLive = { [weak self] square in self?.isLive(square) ?? false }
+        board.onTarget = { [weak self] hit in self?.target(hit) }
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification).sink { [weak self] _ in self?.lan.retryAfterDenial() }.store(in: &links)
         board.onKey = { [weak self] key in self?.press(key) ?? false }
 
         resumeOrStart()
+        isReady = true
         if !quiet {
             Task.detached(priority: .utility) { [weak self] in
                 let name = Backends.make(.automatic).name
@@ -192,6 +202,7 @@ public final class AppModel: ObservableObject {
     /// Replaces the game at once. Use request(opponent:side:minutes:) where a running game should be confirmed first.
     public func start(opponent: Opponent, side: Side, minutes: Int, from start: Game = Game()) {
         begin(opponent: opponent, side: side, clocks: minutes > 0 ? (Double(minutes * 60), Double(minutes * 60)) : nil, from: start, firstPly: start.moves.count)
+        if isReady { sound.play(.gameStart) }
     }
 
     private func begin(opponent: Opponent, side: Side, clocks: (white: Double, black: Double)?, from start: Game, firstPly: Int,
@@ -300,36 +311,27 @@ public final class AppModel: ObservableObject {
 
     // MARK: Board input
 
-    private func isLive(_ square: Square) -> Bool {
-        guard isPlayersTurn else { return false }
-        if let selection, game.position.legalMoves(from: selection).contains(where: { $0.to == square }) { return true }
-        return game.position.piece(at: square)?.side == game.position.sideToMove
+    /// What a click would do. Nothing reacts while it is not the player's turn.
+    func target(_ hit: OrbitCamera.Hit) -> BoardTarget? {
+        isPlayersTurn ? BoardPicker.target(hit, in: game.position, selection: selection) : nil
     }
 
     public func click(_ hit: OrbitCamera.Hit) {
         guard isPlayersTurn else { return }
-        let position = game.position
-        if let square = hit.piece, position.piece(at: square)?.side == position.sideToMove {
-            // A click on your own piece always means that piece, even when it hides a target square.
+        switch target(hit) {
+        case .move(let square):
+            let moves = game.position.legalMoves(from: selection!).filter { $0.to == square }
+            if moves.count > 1 {
+                promotionChoices = moves.sorted { $0.promotion!.rawValue > $1.promotion!.rawValue }
+                refreshMarks()
+            } else { play(moves[0]) }
+        case .piece(let square):
+            if square != selection { sound.play(.select, pan: board.pan(of: square)) }
             select(square == selection ? nil : square)
-            return
+        case nil:
+            if selection != nil { sound.play(.illegal) }
+            select(nil)
         }
-        if let selection {
-            let targets = position.legalMoves(from: selection)
-            for square in [hit.piece, hit.board].compactMap({ $0 }) {
-                let moves = targets.filter { $0.to == square }
-                if moves.count > 1 {
-                    promotionChoices = moves.sorted { $0.promotion!.rawValue > $1.promotion!.rawValue }
-                    refreshMarks()
-                    return
-                }
-                if let move = moves.first {
-                    play(move)
-                    return
-                }
-            }
-        }
-        if let square = hit.board, position.piece(at: square)?.side == position.sideToMove { select(square) } else { select(nil) }
     }
 
     // MARK: Keyboard
@@ -367,7 +369,10 @@ public final class AppModel: ObservableObject {
         let choices = position.legalMoves().filter { $0.isPromotion && String($0.uci.prefix(4)) == coordinates }
         let move = position.move(san: text) ?? position.move(san: text.prefix(1).uppercased() + text.dropFirst())
             ?? (castle.hasPrefix("O-O") ? position.move(san: castle) : nil) ?? position.move(uci: coordinates)
-        guard move != nil || !choices.isEmpty else { return moveEntryError = "“\(text)” is not a legal move here." }
+        guard move != nil || !choices.isEmpty else {
+            sound.play(.illegal)
+            return moveEntryError = "“\(text)” is not a legal move here."
+        }
         moveEntry = ""
         moveEntryError = nil
         showsMoveEntry = false
@@ -450,21 +455,18 @@ public final class AppModel: ObservableObject {
         if isQuiet { board.show(game.position) }
         refreshMarks()
         if game.moves.count == 1 { lastTick = Date() }
-        playSound(move, after: seconds)
+        // The sound comes when the piece touches the board.
+        if let played = game.moves.last { sound.play(events: SoundEvent.sounds(for: played, ending: game.outcome), pan: board.pan(of: move.to), after: seconds * 0.86) }
         if game.isOver { finish() } else {
             analyse()
             thinkIfNeeded(after: seconds + 0.12)
         }
     }
 
-    private func playSound(_ move: Move, after seconds: Double) {
-        guard !isQuiet else { return }
-        let check = game.position.isCheck || game.isOver, values = preferences
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds * 0.86) { [weak self] in
-            if values.clack { self?.sound.play(move.isCapture ? .capture : .move, volume: values.volume) }
-            if check, values.chime { self?.sound.play(.chime, volume: values.volume) }
-        }
-    }
+    /// The sound for a game that ends without a move on the board.
+    private func playEnding() { sound.play(game.outcome?.winner == nil ? .draw : .checkmate) }
+
+    public func toggleSound() { settings.values.audio.isOn.toggle() }
 
     func refreshMarks() {
         let position = game.position, values = preferences
@@ -541,7 +543,9 @@ public final class AppModel: ObservableObject {
 
     // MARK: Commands
 
+    /// A game lost on time stays lost: there is no time left to play on with.
     public var canUndo: Bool {
+        guard game.outcome?.reason != .timeout else { return false }
         switch opponent {
         case .local: return !game.moves.isEmpty
         case .computer: return game.moves.contains { $0.piece.side == side }
@@ -617,6 +621,7 @@ public final class AppModel: ObservableObject {
         if opponent == .lan { guard lan.resign() else { return } }
         cancelWork()
         game.finish(.resignation, loser: opponent == .local ? game.position.sideToMove : side)
+        playEnding()
         finish()
     }
 
@@ -688,14 +693,19 @@ public final class AppModel: ObservableObject {
         self.clocks = clocks
         if opponent == .lan { lan.setClocks(white: clocks.white, black: clocks.black) }
         let left = mover == .white ? clocks.white : clocks.black
+        if opponent == .local || mover == side, AppModel.ticks(from: left + elapsed, to: left) { sound.play(.tick) }
         guard left <= 0 else { return }
         if opponent == .lan {
             // The other Mac reports its own flag.
             guard mover == side, lan.flagLocal() else { return }
         }
         game.finish(.timeout, loser: mover)
+        playEnding()
         finish()
     }
+
+    /// True once in every second of the last ten.
+    static func ticks(from before: Double, to left: Double) -> Bool { left > 0 && left < 10 && before.rounded(.up) != left.rounded(.up) }
 
     // MARK: LAN
 
@@ -758,6 +768,7 @@ public final class AppModel: ObservableObject {
         guard interruption != nil, !game.isOver else { return }
         interruption = nil
         game.finish(.abandoned, loser: side.other)
+        playEnding()
         lan.leave()
         finish()
     }
@@ -785,6 +796,7 @@ public final class AppModel: ObservableObject {
         }
         if let outcome = next.outcome, game.outcome == nil {
             game.finish(outcome.reason, loser: outcome.winner?.other)
+            playEnding()
             finish()
         }
     }
@@ -859,5 +871,17 @@ public final class AppModel: ObservableObject {
         self.evaluation = evaluation
         self.clocks = clocks
         refreshMarks()
+    }
+}
+
+extension SoundEvent {
+    /// What a move sounds like: the piece on the board, and then the most important thing it did.
+    /// The ending is given only for the last move of a game.
+    static func sounds(for played: PlayedMove, ending: GameOutcome?) -> [SoundEvent] {
+        let landing: SoundEvent = played.move.isCastle ? .castle : played.captured != nil ? .capture : .move
+        if ending?.reason == .checkmate { return [landing, .checkmate] }
+        if let ending, ending.winner == nil { return [landing, .draw] }
+        if played.move.isPromotion { return [landing, .promotion] }
+        return played.san.hasSuffix("+") ? [landing, .check] : [landing]
     }
 }

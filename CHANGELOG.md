@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0 (2026-12-25)
+
+Saved games and LAN matches work with 1.0.0 in both directions.
+
+- Clicking a legal square now always plays the move, even when another piece stands in front of that square. Hover and click share one picker, so the lit square is the one that reacts.
+- A game lost on time can no longer be taken back, which only made the flag fall again
+- New sounds, all computed in code, in three profiles: Classic Wood, Warm Slate and Minimal
+- Settings, Audio: main volume, stereo placement, a switch and volume for each of four groups of sounds, previews and a reset
+- Mute from the toolbar, the View menu or `⇧⌘M`
+- Fast scrubbing in Replay Studio no longer stacks sounds
+- Classics in Replay Studio: 18 famous games from 1851 to 2023 with their story and turning points, a search and filters
+
 ## 1.0.0 (2026-12-24)
 
 First release.

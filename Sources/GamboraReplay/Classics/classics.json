@@ -1,0 +1,780 @@
+[
+ {
+  "id": "immortal",
+  "number": 1,
+  "file": "01-immortal.pgn",
+  "name": "The Immortal Game",
+  "short": [
+   "Anderssen",
+   "Kieseritzky"
+  ],
+  "era": "romantic",
+  "themes": [
+   "sacrifice",
+   "kingHunt"
+  ],
+  "ending": "checkmate",
+  "plies": 45,
+  "story": "An offhand game, played in London while the first international tournament was going on. Anderssen let a bishop, both rooks and his queen go, and gave mate with the three minor pieces he had left. No other game stands so clearly for the romantic age of attack.",
+  "moments": [
+   {
+    "ply": 21,
+    "san": "Rg1",
+    "title": "A bishop for time",
+    "note": "White leaves the bishop on b5 to be taken. The rook backs the pawns that will chase the black queen."
+   },
+   {
+    "ply": 35,
+    "san": "Bd6",
+    "title": "Both rooks on offer",
+    "note": "The bishop closes in on the black king and leaves the rooks on a1 and g1 to their fate."
+   },
+   {
+    "ply": 39,
+    "san": "Ke2",
+    "title": "Two rooks down",
+    "note": "Black's queen is far away in the corner. White now threatens Nxg7+ and mate with Bc7."
+   },
+   {
+    "ply": 43,
+    "san": "Qf6+",
+    "title": "The queen goes too",
+    "note": "The knight on g8 has to take, and with that it gives up its guard of e7."
+   }
+  ]
+ },
+ {
+  "id": "evergreen",
+  "number": 2,
+  "file": "02-evergreen.pgn",
+  "name": "The Evergreen Game",
+  "short": [
+   "Anderssen",
+   "Dufresne"
+  ],
+  "era": "romantic",
+  "themes": [
+   "sacrifice"
+  ],
+  "ending": "checkmate",
+  "plies": 47,
+  "story": "Anderssen's other famous casual win came a year later, against the Berlin player and author Jean Dufresne. Black was one move away from giving mate himself when the white pieces struck. The game got its name from Wilhelm Steinitz, who thought its beauty would never fade.",
+  "moments": [
+   {
+    "ply": 33,
+    "san": "Nf6+",
+    "title": "A knight for the e-file",
+    "note": "Black has to take. The e-pawn takes back and opens the file to the king."
+   },
+   {
+    "ply": 37,
+    "san": "Rad1",
+    "title": "The quiet rook",
+    "note": "White brings up the last piece and allows ...Qxf3, even though that threatens mate on g2."
+   },
+   {
+    "ply": 39,
+    "san": "Rxe7+",
+    "title": "The first blow",
+    "note": "The rook removes the knight that shields the king."
+   },
+   {
+    "ply": 41,
+    "san": "Qxd7+",
+    "title": "Into double check",
+    "note": "After 21...Kxd7 22.Bf5+ the bishop and the rook on d1 give check together, and the king has no shelter."
+   }
+  ]
+ },
+ {
+  "id": "opera",
+  "number": 3,
+  "file": "03-opera.pgn",
+  "name": "The Opera Game",
+  "short": [
+   "Morphy",
+   "Duke Karl & Isouard"
+  ],
+  "era": "romantic",
+  "themes": [
+   "sacrifice"
+  ],
+  "ending": "checkmate",
+  "plies": 33,
+  "story": "Morphy played this one during a performance at the opera in Paris. The Duke of Brunswick and Count Isouard chose Black's moves together. White brings every piece into play, while Black's king's rook and bishop never leave their first squares.",
+  "moments": [
+   {
+    "ply": 19,
+    "san": "Nxb5",
+    "title": "Time over material",
+    "note": "White gives a knight for two pawns, because the black king is still in the middle."
+   },
+   {
+    "ply": 25,
+    "san": "Rxd7",
+    "title": "One rook in, one rook up",
+    "note": "The rook takes the pinned knight, and the other rook replaces it on the next move."
+   },
+   {
+    "ply": 31,
+    "san": "Qb8+",
+    "title": "The queen as a decoy",
+    "note": "The knight on d7 has to take on b8. That clears the d-file, and the rook gives mate."
+   }
+  ]
+ },
+ {
+  "id": "lasker-bauer",
+  "number": 4,
+  "file": "04-lasker-bauer.pgn",
+  "name": "The Two Bishops",
+  "short": [
+   "Lasker",
+   "Bauer"
+  ],
+  "era": "classical",
+  "themes": [
+   "sacrifice"
+  ],
+  "ending": "resignation",
+  "plies": 75,
+  "story": "Lasker was twenty and new to big international tournaments. He gave up both bishops to strip the castled king, an attack that has been a textbook pattern ever since. Black avoids mate, but a double attack by the queen settles the game.",
+  "moments": [
+   {
+    "ply": 27,
+    "san": "Nh5",
+    "title": "Clearing the way",
+    "note": "The knight goes for the defender on f6, and both white bishops now look at the king."
+   },
+   {
+    "ply": 29,
+    "san": "Bxh7+",
+    "title": "The first bishop",
+    "note": "The king is drawn out, and the queen takes on h5 with check."
+   },
+   {
+    "ply": 33,
+    "san": "Bxg7",
+    "title": "The second bishop",
+    "note": "The g-pawn goes too. A rook on the third rank will finish the job."
+   },
+   {
+    "ply": 43,
+    "san": "Qd7",
+    "title": "The hidden point",
+    "note": "The queen attacks the bishops on b7 and e7 at the same time, and one of them is lost."
+   }
+  ]
+ },
+ {
+  "id": "steinitz-bardeleben",
+  "number": 5,
+  "file": "05-steinitz-bardeleben.pgn",
+  "name": "The Walkout at Hastings",
+  "short": [
+   "Steinitz",
+   "von Bardeleben"
+  ],
+  "era": "classical",
+  "themes": [
+   "sacrifice",
+   "kingHunt"
+  ],
+  "ending": "timeout",
+  "plies": 49,
+  "story": "The former world champion, now 59, attacks a king that never managed to castle. His rook runs along the seventh rank, and Black can never take it. Von Bardeleben did not resign. He left the hall and let his clock run, and Steinitz showed the spectators the mate.",
+  "moments": [
+   {
+    "ply": 33,
+    "san": "d5",
+    "title": "A pawn for a square",
+    "note": "White gives a pawn so that the knight can go to d4 and on to e6."
+   },
+   {
+    "ply": 43,
+    "san": "Rxe7+",
+    "title": "A rook that cannot be taken",
+    "note": "If the queen takes, Rxc8+ follows. If the king takes, White's heavy pieces reach it on open lines."
+   },
+   {
+    "ply": 45,
+    "san": "Rf7+",
+    "title": "Along the seventh rank",
+    "note": "The knight on g5 guards the rook, and ...Qxf7 would again allow Rxc8+."
+   },
+   {
+    "ply": 49,
+    "san": "Rxh7+",
+    "title": "The empty chair",
+    "note": "This is the last move of the game. White has a forced mate, and Black has gone."
+   }
+  ]
+ },
+ {
+  "id": "rubinstein",
+  "number": 6,
+  "file": "06-rubinstein.pgn",
+  "name": "Rubinstein's Immortal",
+  "short": [
+   "Rotlewi",
+   "Rubinstein"
+  ],
+  "era": "classical",
+  "themes": [
+   "sacrifice"
+  ],
+  "ending": "resignation",
+  "plies": 50,
+  "story": "White loses a little time with his bishop in a quiet, nearly symmetrical opening. Rubinstein uses it to point both bishops and both rooks at the white king. Then he leaves his queen and a rook to be taken within two moves.",
+  "moments": [
+   {
+    "ply": 40,
+    "san": "Ng4",
+    "title": "All pieces in",
+    "note": "The knight joins two bishops that already cross the whole board."
+   },
+   {
+    "ply": 44,
+    "san": "Rxc3",
+    "title": "Never mind the queen",
+    "note": "Black ignores the attack on his queen. The rook removes the knight that guards e4."
+   },
+   {
+    "ply": 46,
+    "san": "Rd2",
+    "title": "The other rook",
+    "note": "White's queen is pulled off the bishop on e4. After 24.Qxd2 Bxe4+ the long diagonal belongs to Black."
+   },
+   {
+    "ply": 50,
+    "san": "Rh3",
+    "title": "A quiet end",
+    "note": "Black threatens mate on h2. White can only delay it, and resigned."
+   }
+  ]
+ },
+ {
+  "id": "capablanca-marshall",
+  "number": 7,
+  "file": "07-capablanca-marshall.pgn",
+  "name": "Meeting the Marshall Attack",
+  "short": [
+   "Capablanca",
+   "Marshall"
+  ],
+  "era": "classical",
+  "themes": [
+   "strategy"
+  ],
+  "ending": "resignation",
+  "plies": 71,
+  "story": "Marshall gave up a pawn for a fierce attack, in a line that has carried his name ever since. Capablanca took it, guessed that he was facing home preparation, and found his defence at the board. When the attack ran dry, his queenside pawns won the game.",
+  "moments": [
+   {
+    "ply": 16,
+    "san": "d5",
+    "title": "The gambit",
+    "note": "Black gives the e-pawn for quick development and open lines to the white king."
+   },
+   {
+    "ply": 30,
+    "san": "Nxf2",
+    "title": "The storm",
+    "note": "Black throws in a knight. White has to find one exact move after another."
+   },
+   {
+    "ply": 55,
+    "san": "b4",
+    "title": "The other wing",
+    "note": "The white king has found shelter on c2, and now the queenside pawns start to run."
+   },
+   {
+    "ply": 71,
+    "san": "Bxf7+",
+    "title": "The last word",
+    "note": "White gives up the bishop and forces mate with the pawn that waits on b7."
+   }
+  ]
+ },
+ {
+  "id": "reti-alekhine",
+  "number": 8,
+  "file": "08-reti-alekhine.pgn",
+  "name": "The Rook on e3",
+  "short": [
+   "Réti",
+   "Alekhine"
+  ],
+  "era": "classical",
+  "themes": [
+   "sacrifice"
+  ],
+  "ending": "resignation",
+  "plies": 84,
+  "story": "Alekhine counted this among the best games he ever played. A rook lands on e3 where a pawn could take it, and a chain of threats runs on for fourteen more moves. Early sources disagree on how often the moves were repeated at the start. This version follows the tournament book.",
+  "moments": [
+   {
+    "ply": 56,
+    "san": "Re3",
+    "title": "A rook in the open",
+    "note": "If the f-pawn takes, ...Qxg3+ breaks through to the white king."
+   },
+   {
+    "ply": 60,
+    "san": "Nc3",
+    "title": "Queens in the balance",
+    "note": "The knight hits the queen on b5 and the pawn on e2."
+   },
+   {
+    "ply": 66,
+    "san": "Ne4",
+    "title": "The attack without queens",
+    "note": "The queens are gone, but Black's pieces keep making threats."
+   },
+   {
+    "ply": 84,
+    "san": "Nd4",
+    "title": "The last fork",
+    "note": "The knight attacks the rook on e2 and the bishop on f3. White resigned."
+   }
+  ]
+ },
+ {
+  "id": "botvinnik-capablanca",
+  "number": 9,
+  "file": "09-botvinnik-capablanca.pgn",
+  "name": "Botvinnik's Passed Pawn",
+  "short": [
+   "Botvinnik",
+   "Capablanca"
+  ],
+  "era": "modern",
+  "themes": [
+   "sacrifice",
+   "strategy"
+  ],
+  "ending": "resignation",
+  "plies": 81,
+  "story": "Botvinnik was 27, and Capablanca had turned fifty three days before. Black wins a pawn on the queenside while White builds a passed pawn in the middle. Two sacrifices in a row then clear the path to the last rank.",
+  "moments": [
+   {
+    "ply": 37,
+    "san": "e4",
+    "title": "Centre against wing",
+    "note": "White lets the pawn on a4 go and sets his centre in motion."
+   },
+   {
+    "ply": 51,
+    "san": "Re6",
+    "title": "A passed pawn is born",
+    "note": "The rook offers itself on e6. After the trade a white pawn stands two steps from the last rank."
+   },
+   {
+    "ply": 59,
+    "san": "Ba3",
+    "title": "The deflection",
+    "note": "The bishop pulls the black queen away from e7, where it was holding up the pawn."
+   },
+   {
+    "ply": 61,
+    "san": "Nh5+",
+    "title": "And a knight as well",
+    "note": "Black has to take, and the white queen comes in on g5 with check."
+   }
+  ]
+ },
+ {
+  "id": "century",
+  "number": 10,
+  "file": "10-century.pgn",
+  "name": "The Game of the Century",
+  "short": [
+   "Byrne",
+   "Fischer"
+  ],
+  "era": "modern",
+  "themes": [
+   "sacrifice",
+   "kingHunt"
+  ],
+  "ending": "checkmate",
+  "plies": 82,
+  "story": "Bobby Fischer was thirteen when he played this game against one of the leading masters of the United States. He leaves his queen to be taken and collects far more than its worth with a string of discovered checks. The rest of his army then chases the white king along the back rank until it is mated.",
+  "moments": [
+   {
+    "ply": 22,
+    "san": "Na4",
+    "title": "A knight on the rim",
+    "note": "If White takes it, ...Nxe4 gives Black a strong attack in the centre."
+   },
+   {
+    "ply": 34,
+    "san": "Be6",
+    "title": "The queen is left behind",
+    "note": "Black does not save his queen. He goes for the bishop on c4 and the king behind it."
+   },
+   {
+    "ply": 38,
+    "san": "Ne2+",
+    "title": "The windmill",
+    "note": "The knight steps away with check again and again, and takes something on almost every trip."
+   },
+   {
+    "ply": 82,
+    "san": "Rc2#",
+    "title": "Mate",
+    "note": "Rook, two bishops and knight work together. The white queen watches from b8."
+   }
+  ]
+ },
+ {
+  "id": "botvinnik-tal",
+  "number": 11,
+  "file": "11-botvinnik-tal.pgn",
+  "name": "Tal's Knight on f4",
+  "short": [
+   "Botvinnik",
+   "Tal"
+  ],
+  "era": "modern",
+  "themes": [
+   "sacrifice",
+   "titleMatch"
+  ],
+  "ending": "resignation",
+  "plies": 92,
+  "story": "Tal was 23 and on his way to the title. In a quiet position he gives up a knight for open lines that nobody could work out at the board. The hall became so loud that the players were moved to another room.",
+  "moments": [
+   {
+    "ply": 42,
+    "san": "Nf4",
+    "title": "A leap into the dark",
+    "note": "Black gives a knight for the long diagonal and the f-file. Experts argued about this move for years."
+   },
+   {
+    "ply": 48,
+    "san": "f3",
+    "title": "Queen against queen",
+    "note": "White attacks the queen on b2, so the pawn attacks the queen on e2."
+   },
+   {
+    "ply": 68,
+    "san": "Bxd5",
+    "title": "Order returns",
+    "note": "The smoke has cleared, and Black starts to pick up pawns with his two bishops."
+   },
+   {
+    "ply": 92,
+    "san": "Kd4",
+    "title": "The pawn decides",
+    "note": "The king clears the way for the pawn on c3. Botvinnik resigned."
+   }
+  ]
+ },
+ {
+  "id": "fischer-spassky",
+  "number": 12,
+  "file": "12-fischer-spassky.pgn",
+  "name": "Reykjavik, Game 6",
+  "short": [
+   "Fischer",
+   "Spassky"
+  ],
+  "era": "modern",
+  "themes": [
+   "strategy",
+   "titleMatch"
+  ],
+  "ending": "resignation",
+  "plies": 81,
+  "story": "Fischer nearly always opened with the king's pawn, but not on this day. He took Spassky's favourite defence apart with calm pressure and took the lead in the match. When it was over, Spassky joined the applause for his opponent.",
+  "moments": [
+   {
+    "ply": 1,
+    "san": "c4",
+    "title": "The surprise",
+    "note": "Fischer had started almost all of his serious games with 1.e4."
+   },
+   {
+    "ply": 39,
+    "san": "e4",
+    "title": "Striking at the centre",
+    "note": "White breaks up Black's pawns before they can move forward together."
+   },
+   {
+    "ply": 51,
+    "san": "f5",
+    "title": "Open lines",
+    "note": "The f-file opens, and both white rooks will use it."
+   },
+   {
+    "ply": 75,
+    "san": "Rxf6",
+    "title": "The rook crashes in",
+    "note": "White gives a rook for the knight that holds the black position together."
+   }
+  ]
+ },
+ {
+  "id": "karpov-kasparov",
+  "number": 13,
+  "file": "13-karpov-kasparov.pgn",
+  "name": "The Octopus Knight",
+  "short": [
+   "Karpov",
+   "Kasparov"
+  ],
+  "era": "modern",
+  "themes": [
+   "strategy",
+   "titleMatch"
+  ],
+  "ending": "resignation",
+  "plies": 80,
+  "story": "Kasparov gives up a pawn in the opening and gets a knight on d3 for it. From there it paralyses the white pieces for eighteen moves. A few weeks later the 22-year-old was world champion.",
+  "moments": [
+   {
+    "ply": 16,
+    "san": "d5",
+    "title": "The gambit",
+    "note": "Black gives a pawn so that his pieces come out quickly and freely."
+   },
+   {
+    "ply": 32,
+    "san": "Nd3",
+    "title": "The octopus arrives",
+    "note": "The knight reaches in every direction, and White's rooks have no good squares."
+   },
+   {
+    "ply": 66,
+    "san": "Ne4",
+    "title": "Now you may take it",
+    "note": "If the queen takes on d3, ...Nf2+ hits the king and the queen."
+   },
+   {
+    "ply": 80,
+    "san": "Re1+",
+    "title": "The last check",
+    "note": "White's pieces are tied up on the back ranks. Karpov resigned."
+   }
+  ]
+ },
+ {
+  "id": "deep-blue",
+  "number": 14,
+  "file": "14-deep-blue.pgn",
+  "name": "The Machine Wins",
+  "short": [
+   "Deep Blue",
+   "Kasparov"
+  ],
+  "era": "digital",
+  "themes": [
+   "sacrifice"
+  ],
+  "ending": "resignation",
+  "plies": 37,
+  "story": "The last game of the rematch lasted nineteen moves. Kasparov allowed a well-known knight sacrifice, and the computer already had it in its opening book. It was the first time that a reigning world champion lost a classical match to a machine.",
+  "moments": [
+   {
+    "ply": 14,
+    "san": "h6",
+    "title": "One move too early",
+    "note": "The pawn asks the knight to leave, and the knight finds a better idea."
+   },
+   {
+    "ply": 15,
+    "san": "Nxe6",
+    "title": "Straight from the book",
+    "note": "White gives a knight, and the black king never gets to castle."
+   },
+   {
+    "ply": 21,
+    "san": "Bf4",
+    "title": "No way out",
+    "note": "The bishop takes c7 from the king, which stays in the middle."
+   },
+   {
+    "ply": 37,
+    "san": "c4",
+    "title": "Lines open",
+    "note": "One more pawn break, and Kasparov resigned."
+   }
+  ]
+ },
+ {
+  "id": "kasparov-topalov",
+  "number": 15,
+  "file": "15-kasparov-topalov.pgn",
+  "name": "Kasparov's Immortal",
+  "short": [
+   "Kasparov",
+   "Topalov"
+  ],
+  "era": "digital",
+  "themes": [
+   "sacrifice",
+   "kingHunt"
+  ],
+  "ending": "resignation",
+  "plies": 87,
+  "story": "Two rook offers bring the black king out of its shelter. It has to walk from a7 across the board to White's first rank, with a threat waiting on almost every square. Kasparov had seen much of the hunt when he gave the first rook.",
+  "moments": [
+   {
+    "ply": 47,
+    "san": "Rxd4",
+    "title": "The first rook",
+    "note": "If Black takes, his king has to face the queen and the other rook in the open."
+   },
+   {
+    "ply": 49,
+    "san": "Re7+",
+    "title": "The second rook",
+    "note": "If the queen takes, Qxd4+ starts a winning attack."
+   },
+   {
+    "ply": 71,
+    "san": "Bf1",
+    "title": "A bishop from nowhere",
+    "note": "The king is on d1. If the queen takes the bishop, Qc2+ leads to mate."
+   },
+   {
+    "ply": 73,
+    "san": "Rd7",
+    "title": "One more offer",
+    "note": "The rook pulls its rival off d2, and the black queen on c4 falls."
+   }
+  ]
+ },
+ {
+  "id": "aronian-anand",
+  "number": 16,
+  "file": "16-aronian-anand.pgn",
+  "name": "Anand's Immortal",
+  "short": [
+   "Aronian",
+   "Anand"
+  ],
+  "era": "digital",
+  "themes": [
+   "sacrifice"
+  ],
+  "ending": "resignation",
+  "plies": 46,
+  "story": "The reigning world champion needed only 23 moves with Black against one of the best players in the world. He leaves one piece after another to be taken while his bishops aim at the white king. The pattern recalls Rubinstein's win over Rotlewi 105 years earlier.",
+  "moments": [
+   {
+    "ply": 24,
+    "san": "c5",
+    "title": "The centre first",
+    "note": "White attacks h7. Black lets the pawn go and opens the middle of the board."
+   },
+   {
+    "ply": 32,
+    "san": "Nde5",
+    "title": "A second gift",
+    "note": "The bishop on c5 could already be taken. Now a knight on e5 can be taken too."
+   },
+   {
+    "ply": 38,
+    "san": "f5",
+    "title": "No hurry",
+    "note": "The white knight on f8 is not running away. First the pawn shuts White's queen off from h7."
+   },
+   {
+    "ply": 46,
+    "san": "Be3",
+    "title": "The door closes",
+    "note": "The bishop blocks the white queen's view of h3. Stopping mate there would cost the queen."
+   }
+  ]
+ },
+ {
+  "id": "carlsen-karjakin",
+  "number": 17,
+  "file": "17-carlsen-karjakin.pgn",
+  "name": "The Birthday Queen",
+  "short": [
+   "Carlsen",
+   "Karjakin"
+  ],
+  "era": "digital",
+  "themes": [
+   "sacrifice",
+   "titleMatch"
+  ],
+  "ending": "resignation",
+  "plies": 99,
+  "story": "Twelve classical games had ended level, so four rapid games decided the title. Karjakin had to win the last one, and Carlsen needed only a draw on his 26th birthday. He finished the match by giving away his queen.",
+  "moments": [
+   {
+    "ply": 13,
+    "san": "c4",
+    "title": "The bind",
+    "note": "White's pawns on c4 and e4 keep a firm hand on d5."
+   },
+   {
+    "ply": 58,
+    "san": "Nf4",
+    "title": "Black looks for chances",
+    "note": "A draw is not enough for Karjakin, so he lets the h-pawn go to stir things up."
+   },
+   {
+    "ply": 97,
+    "san": "Rc8+",
+    "title": "The back rank opens",
+    "note": "The king has to step up to h7."
+   },
+   {
+    "ply": 99,
+    "san": "Qh6+",
+    "title": "The queen on h6",
+    "note": "If the pawn takes, Rxf7 is mate. If the king takes, Rh8 is mate."
+   }
+  ]
+ },
+ {
+  "id": "nepomniachtchi-ding",
+  "number": 18,
+  "file": "18-nepomniachtchi-ding.pgn",
+  "name": "Ding Plays On",
+  "short": [
+   "Nepomniachtchi",
+   "Ding"
+  ],
+  "era": "digital",
+  "themes": [
+   "strategy",
+   "titleMatch"
+  ],
+  "ending": "resignation",
+  "plies": 136,
+  "story": "Fourteen classical games and three rapid games had not settled the title. With the clock running low, Ding turned down a draw by repetition and pinned his own rook to keep the game alive. His passed pawns made him the first world champion from China in the open title.",
+  "moments": [
+   {
+    "ply": 92,
+    "san": "Rg6",
+    "title": "The self-pin",
+    "note": "White was ready to repeat moves. Black blocks the check with his rook and plays for a win."
+   },
+   {
+    "ply": 94,
+    "san": "c4",
+    "title": "The runner sets off",
+    "note": "The c-pawn starts its way down the board."
+   },
+   {
+    "ply": 114,
+    "san": "a4",
+    "title": "Two passed pawns",
+    "note": "The a-pawn joins in, and White's queen has two runners to watch."
+   },
+   {
+    "ply": 136,
+    "san": "Bxf4",
+    "title": "Champion",
+    "note": "The black pieces hold everything, and the pawn on c2 is close to queening. White resigned."
+   }
+  ]
+ }
+]

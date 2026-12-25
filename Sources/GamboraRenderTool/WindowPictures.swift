@@ -21,6 +21,38 @@ enum WindowPictures {
         try windows()
     }
 
+    /// The Audio page and the classics, as separate files for version 1.1.
+    static func runNew(_ target: URL) throws {
+        folder = target
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        NSApplication.shared.setActivationPolicy(.accessory)
+        try RendererStore.shared.loadNow()
+        for (theme, suffix) in [(ThemeMode.dark, "dark"), (.light, "light")] {
+            let app = try model(theme)
+            app.settingsSection = .audio
+            try window(SettingsView(model: app), "settings-audio-v110-\(suffix)", theme, size: CGSize(width: 720, height: 540))
+            app.settings.values.audio.profile = .slate
+            app.settings.values.audio.volume = 0.6
+            app.settings.values.audio.alerts.volume = 0.5
+            app.settings.values.audio.clock.isOn = false
+            try window(SettingsView(model: app), "settings-audio-adjusted-v110-\(suffix)", theme, size: CGSize(width: 720, height: 540))
+            app.tab = .replay
+            app.replay.show(.classics)
+            let game = app.replay.classics.first { $0.year == "1999" }!
+            app.replay.open(game.id, ply: 0)
+            app.replay.jump(to: game.moments[0].ply)
+            try window(RootView(model: app), "window-replay-classics-v110-\(suffix)", theme)
+            try window(RootView(model: app), "window-replay-classics-minimum-v110-\(suffix)", theme, size: CGSize(width: 1100, height: 720))
+            app.replay.show(.mine)
+            try window(RootView(model: app), "window-replay-mygames-v110-\(suffix)", theme)
+            // The reported case: the pawn on f2 stands in front of f3, and f3 is lit under the pointer.
+            let position = Position(fen: "rnbqkb1r/ppp1pppp/5n2/8/4B3/8/PPPP1PPP/RNBQK1NR w KQkq - 0 1")!
+            app.tab = .play
+            app.stage(game: Game(start: position), opponent: .local, selection: Squares.parse("e4"))
+            try window(RootView(model: app), "window-play-occluded-v110-\(suffix)", theme)
+        }
+    }
+
     static func middleGame() -> Game {
         var game = Game()
         for san in "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O h3 Nb8 d4 Nbd7".split(separator: " ") { game.play(san: String(san)) }

@@ -405,7 +405,7 @@ final class AppTests: XCTestCase {
         first.values.theme = .light
         first.values.pieces = .crystal
         first.values.tier = .apex
-        first.values.volume = 0.25
+        first.values.audio.volume = 0.25
         XCTAssertEqual(AppSettings(defaults: defaults).values, first.values)
         // Settings written by a newer or older version keep what is known.
         let partial = try JSONDecoder().decode(Preferences.self, from: Data(#"{"theme":"dark","unknown":1}"#.utf8))

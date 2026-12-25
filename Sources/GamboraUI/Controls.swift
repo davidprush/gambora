@@ -159,12 +159,13 @@ struct Track: View {
 }
 
 struct SwitchStyle: ToggleStyle {
+    var gap: CGFloat = 12
     @Environment(\.palette) private var palette
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
-            HStack {
+            HStack(spacing: gap > 0 ? nil : 0) {
                 configuration.label.font(.system(size: 13))
-                Spacer(minLength: 12)
+                if gap > 0 { Spacer(minLength: gap) }
                 Capsule()
                     .fill(configuration.isOn ? palette.accent : palette.muted.opacity(0.45))
                     .frame(width: 36, height: 21)

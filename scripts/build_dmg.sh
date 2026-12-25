@@ -6,9 +6,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 DIST="$ROOT/dist"
 APP="$DIST/Gambora.app"
 DMG="$DIST/Gambora.dmg"
-VERSION="1.0.0"
+VERSION="1.1.0"
+BUILD="10"
 cd "$ROOT"
-BUILD="$(git rev-list --count HEAD)"
 
 # Source paths compiled into messages must not name the machine that built them.
 FLAGS=(-Xcc "-ffile-prefix-map=$ROOT=." -Xcxx "-ffile-prefix-map=$ROOT=.")
@@ -22,6 +22,8 @@ cp "$BIN/GamboraApp" "$APP/Contents/MacOS/Gambora"
 strip -S -x "$APP/Contents/MacOS/Gambora"
 cp -R "$BIN/mlx-swift_Cmlx.bundle" "$APP/Contents/Resources/"
 test -s "$APP/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
+cp -R Sources/GamboraReplay/Classics "$APP/Contents/Resources/"
+test "$(ls "$APP/Contents/Resources/Classics"/*.pgn | wc -l)" -eq 18
 cp Resources/Gambora.icns "$APP/Contents/Resources/"
 cp LICENSE NOTICE "$APP/Contents/Resources/"
 cp -R LICENSES "$APP/Contents/Resources/"

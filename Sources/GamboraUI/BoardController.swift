@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import GamboraAudio
 import GamboraCore
 import GamboraRenderer
 import simd
@@ -66,7 +67,8 @@ public final class BoardController: ObservableObject {
     public var marks: [Square: BoardMark] = [:] { didSet { if marks != oldValue { invalidate() } } }
     public var arc: HintArc? { didSet { if arc != oldValue { invalidate() } } }
     public var arcLabel: String? { didSet { if arcLabel != oldValue { invalidate() } } }
-    public var hovered: Square? { didSet { if hovered != oldValue { invalidate() } } }
+    /// Where the pointer is, and the size of the view it is in.
+    var pointer: (point: CGPoint, size: CGSize)? { didSet { if pointer?.point != oldValue?.point { invalidate() } } }
     /// Square chosen with the arrow keys.
     public var cursor: Square? { didSet { if cursor != oldValue { invalidate() } } }
     public var style = RenderStyle() { didSet { if style != oldValue { invalidate() } } }
@@ -77,8 +79,8 @@ public final class BoardController: ObservableObject {
     /// Called for every drawn frame with the time since the last one. Returns true to keep drawing.
     var onFrame: ((Double) -> Bool)?
     var onClick: ((OrbitCamera.Hit) -> Void)?
-    /// Squares that react to the pointer.
-    var isLive: ((Square) -> Bool)?
+    /// What a click on this hit would do. The page decides, and hover shows the same answer.
+    var onTarget: ((OrbitCamera.Hit) -> BoardTarget?)?
     /// Returns false for a key the page does not use.
     var onKey: ((BoardKey) -> Bool)?
     /// With Reduce Motion on, pieces and camera change at once. Tests set it.
@@ -144,7 +146,7 @@ public final class BoardController: ObservableObject {
         }
         scene.marks = marks
         if let cursor { scene.mark(cursor, .cursor) }
-        if let hovered, isLive?(hovered) == true { scene.mark(hovered, .pointer) }
+        if let hovered { scene.mark(hovered, .pointer) }
         scene.arc = arc
         return (scene, moving)
     }
@@ -204,6 +206,16 @@ public final class BoardController: ObservableObject {
         guard size.width > 0, size.height > 0 else { return OrbitCamera.Hit() }
         return camera.pick(SIMD2(Float(point.x / size.width), Float(point.y / size.height)), aspect: Float(size.width / size.height), position: position)
     }
+
+    func click(at point: CGPoint, in size: CGSize) { onClick?(pick(point, in: size)) }
+
+    func target(at point: CGPoint, in size: CGSize) -> BoardTarget? { onTarget?(pick(point, in: size)) }
+
+    /// The square that would react to a click right now. It follows the camera and the position, not only the pointer.
+    var hovered: Square? { pointer.flatMap { target(at: $0.point, in: $0.size)?.square } }
+
+    /// Where a square sounds from, as the camera sees it.
+    func pan(of square: Square) -> Double { SoundStage.pan(file: Squares.file(square), rank: Squares.rank(square), yaw: Double(camera.yaw)) }
 
     /// Where a point of the board appears in a view of the given size.
     func place(_ world: SIMD3<Float>, in size: CGSize) -> CGPoint? {

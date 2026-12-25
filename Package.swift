@@ -13,6 +13,7 @@ let package = Package(
         .library(name: "GamboraNet", targets: ["GamboraNet"]),
         .library(name: "GamboraReplay", targets: ["GamboraReplay"]),
         .library(name: "GamboraRenderer", targets: ["GamboraRenderer"]),
+        .library(name: "GamboraAudio", targets: ["GamboraAudio"]),
         .library(name: "GamboraUI", targets: ["GamboraUI"]),
         .executable(name: "GamboraApp", targets: ["GamboraApp"]),
         .executable(name: "GamboraRenderTool", targets: ["GamboraRenderTool"])
@@ -24,13 +25,14 @@ let package = Package(
         .target(name: "GamboraCore", swiftSettings: optimised),
         .target(name: "GamboraAI", dependencies: ["GamboraCore", .product(name: "MLX", package: "mlx-swift")], swiftSettings: optimised),
         .target(name: "GamboraNet", dependencies: ["GamboraCore"]),
-        .target(name: "GamboraReplay", dependencies: ["GamboraCore", "GamboraAI"]),
+        .target(name: "GamboraReplay", dependencies: ["GamboraCore", "GamboraAI"], resources: [.copy("Classics")]),
         .target(name: "GamboraRenderer", dependencies: ["GamboraCore"], swiftSettings: optimised),
-        .target(name: "GamboraUI", dependencies: ["GamboraCore", "GamboraAI", "GamboraNet", "GamboraReplay", "GamboraRenderer"]),
+        .target(name: "GamboraAudio", swiftSettings: optimised),
+        .target(name: "GamboraUI", dependencies: ["GamboraCore", "GamboraAI", "GamboraNet", "GamboraReplay", "GamboraRenderer", "GamboraAudio"]),
         .executableTarget(name: "GamboraApp", dependencies: ["GamboraUI"]),
         // Developer tool: renders verification PNGs, the app icon and the bundled sample games. Never shipped in the app.
         .executableTarget(name: "GamboraRenderTool", dependencies: ["GamboraCore", "GamboraAI", "GamboraReplay", "GamboraRenderer", "GamboraUI"]),
-        .testTarget(name: "GamboraTests", dependencies: ["GamboraCore", "GamboraAI", "GamboraNet", "GamboraReplay", "GamboraRenderer", "GamboraUI"])
+        .testTarget(name: "GamboraTests", dependencies: ["GamboraCore", "GamboraAI", "GamboraNet", "GamboraReplay", "GamboraRenderer", "GamboraAudio", "GamboraUI"])
     ],
     swiftLanguageModes: [.v5]
 )

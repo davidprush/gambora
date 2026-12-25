@@ -155,16 +155,11 @@ private struct LiveBoard: NSViewRepresentable {
             controller.onClick?(hit)
         }
 
-        func clicked(at point: CGPoint, size: CGSize) { controller.onClick?(controller.pick(point, in: size)) }
+        func clicked(at point: CGPoint, size: CGSize) { controller.click(at: point, in: size) }
 
         func hovered(at point: CGPoint?, size: CGSize) {
-            guard let point else {
-                controller.hovered = nil
-                return
-            }
-            let hit = controller.pick(point, in: size)
-            let options = [hit.piece, hit.board].compactMap { $0 }
-            controller.hovered = options.first { controller.isLive?($0) == true }
+            controller.pointer = point.map { ($0, size) }
+            guard point != nil else { return }
             (controller.hovered == nil ? NSCursor.arrow : NSCursor.pointingHand).set()
         }
 

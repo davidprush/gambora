@@ -6,6 +6,9 @@ import SwiftUI
 struct ReplayView: View {
     @ObservedObject var replay: ReplayModel
     @ObservedObject var settings: AppSettings
+    /// Told when the search field takes or gives up the keyboard.
+    var onTyping: (Bool) -> Void = { _ in }
+    @State private var showsMoves = false
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -17,17 +20,26 @@ struct ReplayView: View {
                             .background(palette.card.opacity(0.85), in: Capsule()).padding(16)
                     }
                     .overlay(alignment: .topTrailing) { CameraBar(board: replay.board).padding(16) }
+                    .overlay(alignment: .bottomLeading) { if let moment = replay.moment { MomentNote(moment: moment).padding(16) } }
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(palette.border))
                 transport.frame(height: 168)
             }
-            VStack(spacing: 14) {
-                archive
-                moves.frame(height: 236)
+            GeometryReader { geometry in
+                VStack(spacing: 14) {
+                    if replay.collection == .classics {
+                        ClassicLibrary(replay: replay, onTyping: onTyping)
+                        ClassicStory(replay: replay, showsMoves: $showsMoves).frame(height: min(430, (geometry.size.height - 14) * 0.575))
+                    } else {
+                        archive
+                        moves.frame(height: 236)
+                    }
+                }
             }
             .frame(width: 330)
         }
         .padding(14)
+        .onDisappear { onTyping(false) }
     }
 
     // MARK: Timeline
@@ -43,7 +55,7 @@ struct ReplayView: View {
                     } else if let note = replay.note {
                         Text(note).font(.system(size: 12, weight: .medium)).foregroundStyle(palette.gold).lineLimit(1)
                     } else {
-                        Text("Compact PGN + JSON · not a video file").font(.system(size: 12)).foregroundStyle(palette.muted)
+                        Text(replay.classic == nil ? "Compact PGN + JSON · not a video file" : "Built-in classic · read-only").font(.system(size: 12)).foregroundStyle(palette.muted)
                     }
                 }
                 TimelineSlider(replay: replay).frame(height: 46)
@@ -69,6 +81,12 @@ struct ReplayView: View {
                             Text("\(mark.rawValue == "best" ? "Best move" : mark.rawValue.capitalized)").font(.system(size: 11)).foregroundStyle(palette.secondary)
                         }
                     }
+                    if replay.classic != nil {
+                        HStack(spacing: 6) {
+                            Diamond().fill(palette.gold).frame(width: 8, height: 8)
+                            Text("Turning point").font(.system(size: 11)).foregroundStyle(palette.secondary)
+                        }
+                    }
                     Spacer()
                     if replay.current != nil, replay.current?.analysis == nil {
                         Button(replay.isAnalysing ? "Analysing…" : "Find brilliant moves and blunders") { replay.analyse() }
@@ -88,15 +106,13 @@ struct ReplayView: View {
     private var archive: some View {
         Card(padding: 0) {
             VStack(alignment: .leading, spacing: 10) {
+                ShelfPicker(replay: replay).padding([.horizontal, .top], 14)
                 HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Eyebrow("Saved games")
-                        Text("Game Archive").font(.system(size: 18, weight: .bold))
-                    }
+                    Text("Game Archive").font(.system(size: 18, weight: .bold))
                     Spacer()
                     Button("Import PGN") { replay.importPGN() }.buttonStyle(.app)
                 }
-                .padding([.horizontal, .top], 16)
+                .padding(.horizontal, 16)
                 if replay.games.isEmpty {
                     Text("No saved games. Finished games are added here, and you can import a PGN file.").font(.system(size: 13)).foregroundStyle(palette.secondary).padding(.horizontal, 16)
                     Spacer()
@@ -176,6 +192,9 @@ struct TimelineSlider: View {
                     Capsule().fill(palette.accent).frame(width: max(6, x), height: 6).position(x: max(6, x) / 2, y: middle)
                     ForEach(replay.marks.keys.sorted(), id: \.self) { index in
                         Capsule().fill(palette.color(replay.marks[index]!)).frame(width: 4, height: 18).position(x: 9 + width * Double(index + 1) / Double(count), y: middle)
+                    }
+                    ForEach(replay.classic?.moments ?? []) { moment in
+                        Diamond().fill(palette.gold).frame(width: 8, height: 8).position(x: 9 + width * Double(moment.ply) / Double(count), y: middle + 13)
                     }
                     Circle().fill(.white).overlay(Circle().strokeBorder(palette.accent, lineWidth: 3)).frame(width: 18, height: 18)
                         .shadow(color: .black.opacity(0.3), radius: 2, y: 1).position(x: x, y: middle)

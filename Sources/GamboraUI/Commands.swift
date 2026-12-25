@@ -105,12 +105,16 @@ public struct GamboraCommands: Commands {
 
     private var replayMenu: some Commands {
         CommandMenu("Replay") {
-            Button("Open Archive") { model.tab = .replay }.keyboardShortcut("r")
+            Button("Open Replay Studio") { model.tab = .replay }.keyboardShortcut("r")
+            Button("Classics") { model.tab = .replay; replay.show(.classics) }.disabled(replay.classics.isEmpty)
+            Button("My Games") { model.tab = .replay; replay.show(.mine) }
+            Divider()
             Button(replay.timeline.isPlaying ? "Pause" : "Play") { model.tab = .replay; replay.togglePlay() }.keyboardShortcut("p").disabled(replay.timeline.count == 0)
             Button("Next Move") { replay.stepForward() }.keyboardShortcut(.rightArrow, modifiers: .command).disabled(model.tab != .replay)
             Button("Previous Move") { replay.stepBack() }.keyboardShortcut(.leftArrow, modifiers: .command).disabled(model.tab != .replay)
             Button("Branch & Play From Here") { replay.branch() }.keyboardShortcut("b").disabled(model.tab != .replay || replay.timeline.count == 0)
             Divider()
+            Button("Copy Classic to My Games") { replay.copyToMyGames() }.disabled(replay.classic == nil || model.tab != .replay)
             Button("Import PGN…") { model.tab = .replay; replay.importPGN() }.keyboardShortcut("o")
             Button("Export PGN…") { if let game = replay.current { replay.export(game) } }.keyboardShortcut("e").disabled(replay.current == nil)
         }
@@ -121,6 +125,8 @@ public struct GamboraCommands: Commands {
             Toggle("Game Panel", isOn: $settings.values.showsHUD)
             Toggle("Evaluation Bar", isOn: $settings.values.showsEvaluation)
             Toggle("Move List", isOn: $settings.values.showsMoves)
+            Divider()
+            Button(settings.values.audio.isOn ? "Mute Sounds" : "Unmute Sounds") { model.toggleSound() }.keyboardShortcut("m", modifiers: [.command, .shift])
             Divider()
         }
     }
@@ -140,7 +146,7 @@ private struct SettingsMenuItems: View {
         item("Pieces…", .pieces)
         item("Board…", .board)
         item("Camera…", .camera)
-        item("Sound…", .sound)
+        item("Audio…", .audio)
         item("Highlights…", .highlights)
     }
 

@@ -1,5 +1,6 @@
 import Foundation
 import GamboraAI
+import GamboraAudio
 import GamboraCore
 import GamboraRenderer
 
@@ -17,9 +18,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var zoomInertia = 0.45
     public var flipsForBlack = true
 
-    public var volume = 0.7
-    public var clack = true
-    public var chime = true
+    public var audio = SoundSettings()
 
     public var legalMoves = true
     public var lastMove = true
@@ -48,11 +47,25 @@ public struct Preferences: Codable, Equatable, Sendable {
         read(.theme, \.theme); read(.pieces, \.pieces); read(.board, \.board); read(.shadows, \.shadows)
         read(.reflections, \.reflections); read(.coordinates, \.coordinates); read(.proMotion, \.proMotion)
         read(.orbitInertia, \.orbitInertia); read(.zoomInertia, \.zoomInertia); read(.flipsForBlack, \.flipsForBlack)
-        read(.volume, \.volume); read(.clack, \.clack); read(.chime, \.chime)
+        read(.audio, \.audio)
         read(.legalMoves, \.legalMoves); read(.lastMove, \.lastMove); read(.checkGlow, \.checkGlow); read(.glow, \.glow)
         read(.showsHUD, \.showsHUD); read(.showsEvaluation, \.showsEvaluation); read(.showsMoves, \.showsMoves)
         read(.tier, \.tier); read(.thinkingTime, \.thinkingTime); read(.personality, \.personality)
         read(.clockMinutes, \.clockMinutes); read(.playerName, \.playerName)
+
+        if !c.contains(.audio), let old = try? decoder.container(keyedBy: OldKeys.self) { audio = Preferences.audio(from: old) }
+    }
+
+    private enum OldKeys: String, CodingKey { case volume, clack, chime }
+
+    /// Version 1.0 had one volume, a wooden clack and a chime. A volume that was never changed becomes the new default.
+    private static func audio(from old: KeyedDecodingContainer<OldKeys>) -> SoundSettings {
+        var audio = SoundSettings()
+        if let volume = try? old.decode(Double.self, forKey: .volume), volume != 0.7 { audio.volume = volume }
+        if let clack = try? old.decode(Bool.self, forKey: .clack) { audio.board.isOn = clack }
+        if let chime = try? old.decode(Bool.self, forKey: .chime) { audio.alerts.isOn = chime }
+        if !audio.board.isOn, !audio.alerts.isOn { audio.isOn = false }
+        return audio
     }
 
     func style(isLight: Bool) -> RenderStyle {
@@ -82,4 +95,7 @@ public final class AppSettings: ObservableObject {
         self.defaults = defaults
         values = defaults?.data(forKey: AppSettings.key).flatMap { try? JSONDecoder().decode(Preferences.self, from: $0) } ?? Preferences()
     }
+
+    /// Puts the Audio page back to its defaults and leaves everything else alone.
+    public func resetAudio() { values.audio = SoundSettings() }
 }

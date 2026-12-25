@@ -24,6 +24,9 @@ public struct ReplayTimeline: Equatable, Sendable {
     public var ply: Int { min(count, Int(value + 1e-9)) }
     public var isAtEnd: Bool { value >= Double(count) }
 
+    /// Moves whose piece stands on its square, counting the one in flight once it has touched down.
+    public var landed: Int { value - Double(ply) >= ReplayTimeline.motionShare - 1e-9 && ply < count ? ply + 1 : ply }
+
     /// The move shown as current: the one in flight, or the last one completed.
     public var currentMoveIndex: Int? {
         let inFlight = value - Double(ply) > 1e-9

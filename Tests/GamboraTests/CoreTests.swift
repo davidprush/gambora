@@ -4,9 +4,12 @@ import XCTest
 final class PerftTests: XCTestCase {
     private func check(_ fen: String, _ expected: [Int], file: StaticString = #filePath, line: UInt = #line) {
         let position = Position(fen: fen)!
+        var counted: [Int] = []
         for (index, count) in expected.enumerated() {
-            XCTAssertEqual(position.perft(index + 1), count, "depth \(index + 1) of \(fen)", file: file, line: line)
+            counted.append(position.perft(index + 1))
+            XCTAssertEqual(counted[index], count, "depth \(index + 1) of \(fen)", file: file, line: line)
         }
+        print("Perft \(fen): \(counted)")
     }
 
     func testInitialPosition() { check(Position.start.fen, [20, 400, 8_902, 197_281, 4_865_609]) }

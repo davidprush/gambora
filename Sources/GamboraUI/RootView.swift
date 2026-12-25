@@ -39,6 +39,17 @@ private struct RootContent: View {
                     .accessibilityAddTraits(chosen ? .isSelected : [])
                 }
                 Spacer()
+                Button { model.toggleSound() } label: {
+                    Image(systemName: settings.values.audio.isOn ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(settings.values.audio.isOn ? palette.secondary : palette.red)
+                        .frame(width: 30, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(settings.values.audio.isOn ? "Mute sounds (⇧⌘M)" : "Turn sounds on (⇧⌘M)")
+                .accessibilityLabel("Sound effects")
+                .accessibilityValue(settings.values.audio.isOn ? "On" : "Muted")
                 if model.tab == .replay { ReplayPill(replay: model.replay) } else { Pill(text: model.status, color: palette.accent) }
             }
             .padding(.horizontal, 16)
@@ -73,7 +84,7 @@ private struct RootContent: View {
         switch model.tab {
         case .play: PlayView(model: model, board: model.board, settings: settings)
         case .lan: LANView(model: model, settings: settings)
-        case .replay: ReplayView(replay: model.replay, settings: settings)
+        case .replay: ReplayView(replay: model.replay, settings: settings) { model.isTyping = $0 }
         case .ai: AIView(model: model, settings: settings)
         }
     }

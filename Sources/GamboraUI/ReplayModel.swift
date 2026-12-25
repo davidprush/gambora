@@ -6,13 +6,23 @@ import GamboraReplay
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The Replay Studio: the archive, the open game and its timeline.
+/// The two shelves of the Replay Studio.
+public enum ReplayCollection: String, CaseIterable, Sendable { case classics, mine }
+
+/// The Replay Studio: the classics, the archive, the open game and its timeline.
 @MainActor
 public final class ReplayModel: ObservableObject {
     public let store: ArchiveStore?
     public let board = BoardController()
     private let settings: AppSettings
 
+    public let classics: [ClassicGame]
+    @Published public private(set) var collection = ReplayCollection.classics
+    /// The open classic, or nil while one of the player's games is open.
+    @Published public private(set) var classic: ClassicGame?
+    @Published public var search = ""
+    @Published public var era: ClassicEra?
+    @Published public var theme: ClassicTheme?
     @Published public private(set) var games: [ArchivedGame] = []
     @Published public private(set) var current: ArchivedGame?
     @Published public private(set) var timeline = ReplayTimeline(game: Game())
@@ -22,18 +32,50 @@ public final class ReplayModel: ObservableObject {
     @Published public private(set) var note: String?
     @Published public private(set) var isAnalysing = false
     var onBranch: ((Game) -> Void)?
+    /// Told about every move that touches down. The ending comes with the last one.
+    var onLanding: ((PlayedMove, GameOutcome?) -> Void)?
+    /// Move marks of classics, kept until the app closes.
+    private var classicMarks: [UUID: GameAnalysis] = [:]
+    /// The game and move that were open when the other shelf was chosen.
+    private var places: [ReplayCollection: (id: UUID, ply: Int)] = [:]
 
     init(store: ArchiveStore?, settings: AppSettings) {
         self.store = store
         self.settings = settings
+        classics = ClassicGames.all
         board.onKey = { [weak self] key in self?.press(key) ?? false }
         board.onFrame = { [weak self] seconds in self?.advance(seconds) ?? false }
+        // Someone who has played or imported games finds them first. Everyone else starts with the classics.
+        if classics.isEmpty || store?.games.contains(where: { !$0.isSample }) == true { collection = .mine }
         refresh()
-        if let first = games.first { open(first.id) }
+        openFirst()
+    }
+
+    private func openFirst() {
+        if let id = collection == .classics ? classics.first?.id : games.first?.id { open(id) } else {
+            classic = nil
+            current = nil
+            timeline = ReplayTimeline(game: Game())
+            present()
+        }
+    }
+
+    /// Classics that match the search and the filter.
+    public var shownClassics: [ClassicGame] {
+        classics.filter { (era == nil || $0.era == era) && (theme == nil || $0.themes.contains(theme!)) && $0.matches(search) }
+    }
+
+    /// Changes the shelf and goes back to what was open there.
+    public func show(_ next: ReplayCollection) {
+        guard next != collection else { return }
+        if let current { places[collection] = (current.id, timeline.ply) }
+        collection = next
+        if let place = places[next], next == .classics || games.contains(where: { $0.id == place.id }) { open(place.id, ply: place.ply) } else { openFirst() }
     }
 
     public func refresh() {
         games = store?.games ?? []
+        guard collection == .mine else { return }
         if let id = current?.id {
             if let updated = games.first(where: { $0.id == id }) { current = updated } else if let first = games.first { open(first.id) } else {
                 current = nil
@@ -44,12 +86,16 @@ public final class ReplayModel: ObservableObject {
     }
 
     public func open(_ id: UUID, ply: Int = 0) {
-        guard let game = games.first(where: { $0.id == id }) else { return }
+        let found = classics.first { $0.id == id }
         do {
+            guard let game = try found.map({ try archived($0) }) ?? games.first(where: { $0.id == id }) else { return }
+            let recorded = try found?.game() ?? game.game()
             let speed = timeline.speed
-            timeline = ReplayTimeline(game: try game.game(), ply: ply)
+            timeline = ReplayTimeline(game: recorded, ply: ply)
             timeline.speed = speed
             current = game
+            classic = found
+            collection = found == nil ? .mine : .classics
             message = nil
             note = nil
         } catch {
@@ -58,7 +104,19 @@ public final class ReplayModel: ObservableObject {
         present()
     }
 
+    private func archived(_ classic: ClassicGame) throws -> ArchivedGame {
+        var game = try classic.archived()
+        game.analysis = classicMarks[classic.id]
+        return game
+    }
+
     // MARK: Timeline
+
+    /// The turning point on the board right now.
+    public var moment: ClassicGame.Moment? {
+        guard timeline.value == Double(timeline.ply) else { return nil }
+        return classic?.moments.first { $0.ply == timeline.ply }
+    }
 
     public var marks: [Int: MoveMark] { current?.analysis?.marks ?? [:] }
 
@@ -82,14 +140,25 @@ public final class ReplayModel: ObservableObject {
     }
 
     private func change(_ body: (inout ReplayTimeline) -> Void) {
+        let before = timeline.landed
         body(&timeline)
         present()
+        soundLanding(from: before)
+    }
+
+    /// A move that touched down is heard, and so is a step back. A jump over many moves sounds once.
+    private func soundLanding(from before: Int) {
+        let landed = timeline.landed
+        guard landed != before, landed > 0 else { return }
+        onLanding?(timeline.game.moves[landed - 1], landed > before && landed == timeline.count ? timeline.game.outcome : nil)
     }
 
     private func advance(_ seconds: Double) -> Bool {
         guard timeline.isMoving else { return false }
+        let before = timeline.landed
         timeline.tick(seconds)
         present()
+        soundLanding(from: before)
         return timeline.isMoving
     }
 
@@ -146,13 +215,34 @@ public final class ReplayModel: ObservableObject {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.isAnalysing = false
-                try? self.store?.save(done)
-                self.refresh()
+                if self.classics.contains(where: { $0.id == done.id }) {
+                    // Classics are read-only, so their marks are not written anywhere.
+                    self.classicMarks[done.id] = done.analysis
+                    if self.current?.id == done.id { self.current = done }
+                } else {
+                    try? self.store?.save(done)
+                    self.refresh()
+                }
             }
         }
     }
 
+    /// Puts a copy of the open classic among the player's games.
+    public func copyToMyGames() {
+        guard let classic, let store else { return }
+        let ply = timeline.ply
+        do {
+            let copy = try classic.archived(id: UUID())
+            try store.save(copy)
+            refresh()
+            open(copy.id, ply: ply)
+            note = "Copied to My Games."
+        } catch { message = "The game could not be copied. \(error.localizedDescription)" }
+    }
+
+    /// Classics cannot be deleted.
     public func delete(_ id: UUID) {
+        guard !classics.contains(where: { $0.id == id }) else { return }
         do { try store?.delete(id) } catch { message = "The game could not be deleted. \(error.localizedDescription)" }
         if current?.id == id { current = nil }
         refresh()

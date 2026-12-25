@@ -3,7 +3,7 @@ import GamboraRenderer
 import SwiftUI
 
 public enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
-    case appearance, pieces, board, camera, sound, highlights
+    case appearance, pieces, board, camera, audio, highlights
     public var id: String { rawValue }
     var title: String { rawValue.capitalized }
     var icon: String {
@@ -12,7 +12,7 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         case .pieces: return "crown"
         case .board: return "square.grid.2x2"
         case .camera: return "video"
-        case .sound: return "speaker.wave.2"
+        case .audio: return "speaker.wave.2"
         case .highlights: return "sparkles"
         }
     }
@@ -82,7 +82,7 @@ private struct SettingsContent: View {
         case .pieces: pieces
         case .board: board
         case .camera: camera
-        case .sound: sound
+        case .audio: AudioSettings(sound: model.sound, settings: settings)
         case .highlights: highlights
         }
     }
@@ -191,18 +191,6 @@ private struct SettingsContent: View {
             line("View now", "Keys 1 to 5 in the main window") {
                 Choices(values: CameraPreset.allCases.map { ($0, ["White", "Black", "Overhead", "Cinematic", "Free"][$0.rawValue - 1]) },
                         selection: Binding(get: { model.board.preset }, set: { model.board.select($0); model.objectWillChange.send() }), label: "Camera view")
-            }
-        }
-    }
-
-    private var sound: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            slider("Volume", $settings.values.volume)
-            Toggle("Wooden clack when a piece lands", isOn: $settings.values.clack).toggleStyle(SwitchStyle())
-            Toggle("Chime for check and the end of the game", isOn: $settings.values.chime).toggleStyle(SwitchStyle())
-            HStack(spacing: 10) {
-                Button("Play Clack") { model.sound.play(.move, volume: settings.values.volume) }.buttonStyle(.app)
-                Button("Play Chime") { model.sound.play(.chime, volume: settings.values.volume) }.buttonStyle(.app)
             }
         }
     }
