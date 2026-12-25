@@ -1,3 +1,4 @@
+import GamboraNet
 import SwiftUI
 
 struct Card<Content: View>: View {
@@ -42,6 +43,49 @@ struct Pill: View {
             .background(filled ? tone : tone.opacity(0.14), in: Capsule())
             .overlay(Capsule().strokeBorder(tone.opacity(filled ? 0 : 0.55)))
     }
+}
+
+/// The rules of a match on one line, with a lock. They can only be read.
+struct RulesBadge: View {
+    let rules: MatchRules
+    /// False when the other Mac runs an older version that cannot lock anything.
+    var isKept = true
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: isKept ? "lock.fill" : "lock.trianglebadge.exclamationmark.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(palette.gold)
+            Text(rules.summary + (isKept ? "" : " · This Mac only")).font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(palette.text)
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.horizontal, 11)
+        .frame(height: 25)
+        .background(palette.card.opacity(0.92), in: Capsule())
+        .overlay(Capsule().strokeBorder(palette.gold.opacity(0.6)))
+        .accessibilityElement()
+        .accessibilityLabel("Locked match rules: \(rules.tags.joined(separator: ", "))")
+    }
+}
+
+/// The same rules as separate tags, for the LAN page.
+struct RulesTags: View {
+    let rules: MatchRules
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "lock.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(palette.gold)
+            tag(rules.timeControl.title, true)
+            tag(rules.tags[1], rules.hints)
+            tag(rules.tags[2], rules.liveEval)
+            tag(rules.tags[3], rules.allowTakebacks)
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Locked match rules: \(rules.tags.joined(separator: ", "))")
+    }
+
+    private func tag(_ text: String, _ isOn: Bool) -> some View { Pill(text: text, color: isOn ? palette.cyan : palette.secondary) }
 }
 
 /// Text that floats over the 3D board.

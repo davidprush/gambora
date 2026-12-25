@@ -71,7 +71,7 @@ final class MatchEngineTests: XCTestCase {
     }
 
     private func pair(side: Side = .white, minutes: Int? = nil) -> (MatchEngine, MatchEngine) {
-        var host = MatchEngine(host: "Rowan", side: side, minutes: minutes), guest = MatchEngine(guest: "Mira")
+        var host = MatchEngine(host: "Rowan", side: side, rules: .open(minutes: minutes)), guest = MatchEngine(guest: "Mira")
         pump(&host, &guest, toB: [host.greeting()], toA: [guest.greeting()])
         return (host, guest)
     }
@@ -182,7 +182,7 @@ final class LANSessionTests: XCTestCase {
 
     private func connect(side: Side = .white) async -> (LANSession, LANSession) {
         let host = LANSession(), guest = LANSession()
-        host.host(code: MatchCode("GMB-4829KX")!, name: "Rowan", side: side, advertise: false)
+        host.host(code: MatchCode("GMB-4829KX")!, name: "Rowan", side: side, rules: .open(minutes: nil), advertise: false)
         await eventually("listener ready") { host.port != nil }
         guest.join(code: MatchCode("GMB-4829KX")!, name: "Mira",
                    endpoint: local(host), salt: host.salt!)

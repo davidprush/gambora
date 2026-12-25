@@ -74,6 +74,11 @@ public final class AppModel: ObservableObject {
     @Published public var notice: String?
     @Published public var showsNewGame = false
     @Published public var showsResult = false
+    /// Rules and colour for the next match hosted here. They lock when the match opens.
+    @Published public var hostRules = MatchRules.standard
+    @Published public var hostSide = Side.white
+    /// Locked rules of the LAN match on the board.
+    @Published public private(set) var matchRules: MatchRules?
     @Published public var joinText = ""
     /// While text is being typed, single-key menu shortcuts are off.
     @Published public var isTyping = false
@@ -103,6 +108,8 @@ public final class AppModel: ObservableObject {
     private var links: Set<AnyCancellable> = []
     /// Tests turn background work and sound off.
     private let isQuiet: Bool
+    /// Lets a quiet model evaluate positions, so tests can see what a match allows.
+    var analysesWhenQuiet = false
     /// The game that is set up at launch makes no sound.
     private var isReady = false
 
@@ -197,12 +204,14 @@ public final class AppModel: ObservableObject {
     }
 
     var evaluationText: String {
+        if isEvaluationLocked { return "Locked" }
         if let outcome = game.outcome { return outcome.winner == .white ? "1–0" : outcome.winner == .black ? "0–1" : "½–½" }
         if let mate = evaluation.mate { return "M\(abs(mate))" }
         return String(format: "%+.1f", Double(evaluation.score) / 100)
     }
 
     var evaluationSummary: String {
+        if isEvaluationLocked { return isKeptByPeer ? "Off for both players in this match" : "Off on this Mac in this match" }
         if let outcome = game.outcome { return outcome.winner.map { "\($0.name) won" } ?? "Drawn game" }
         if let mate = evaluation.mate { return "\(mate > 0 ? "White" : "Black") mates in \(abs(mate))" }
         let score = evaluation.score
@@ -212,24 +221,45 @@ public final class AppModel: ObservableObject {
 
     /// Share of the bar that is white, from 0 to 1.
     var evaluationShare: Double {
+        if isEvaluationLocked { return 0.5 }
         if let outcome = game.outcome { return outcome.winner == .white ? 1 : outcome.winner == .black ? 0 : 0.5 }
         if let mate = evaluation.mate { return mate > 0 ? 0.97 : 0.03 }
         return min(0.96, max(0.04, 1 / (1 + exp(-Double(evaluation.score) / 230))))
     }
 
+    // MARK: Fair play
+
+    /// The rules of a match hold until its game is over. Then the game can be analysed freely.
+    private func isLocked(_ allowed: KeyPath<MatchRules, Bool>) -> Bool { opponent == .lan && !game.isOver && matchRules?[keyPath: allowed] == false }
+
+    public var isHintLocked: Bool { isLocked(\.hints) }
+    public var isEvaluationLocked: Bool { isLocked(\.liveEval) }
+    /// A match without takebacks has none after its end either, because the result stands on both Macs.
+    public var isUndoLocked: Bool { opponent == .lan && matchRules?.allowTakebacks == false }
+
+    /// Rules to show with a running match. A clock without increment is shown that way when the other Mac cannot add one.
+    public var lockedRules: MatchRules? {
+        guard opponent == .lan, !game.isOver, let matchRules else { return nil }
+        return isKeptByPeer ? matchRules : matchRules.withoutIncrement
+    }
+
+    /// False when the other Mac runs an older version, which cannot lock anything.
+    var isKeptByPeer: Bool { isStaged || lan.engine?.peerKeepsRules != false || matchRules?.withoutIncrement == .open(minutes: matchRules?.minutes) }
+
     // MARK: Starting games
 
     /// Replaces the game at once. Use request(opponent:side:minutes:) where a running game should be confirmed first.
-    public func start(opponent: Opponent, side: Side, minutes: Int, from start: Game = Game()) {
-        begin(opponent: opponent, side: side, clocks: minutes > 0 ? (Double(minutes * 60), Double(minutes * 60)) : nil, from: start, firstPly: start.moves.count)
+    public func start(opponent: Opponent, side: Side, minutes: Int, from start: Game = Game(), rules: MatchRules? = nil) {
+        begin(opponent: opponent, side: side, clocks: minutes > 0 ? (Double(minutes * 60), Double(minutes * 60)) : nil, from: start, firstPly: start.moves.count, rules: rules)
         if isReady { sound.play(.gameStart) }
     }
 
     private func begin(opponent: Opponent, side: Side, clocks: (white: Double, black: Double)?, from start: Game, firstPly: Int,
-                       tier: AITier? = nil, id: UUID = UUID(), holdsClock: Bool = false) {
+                       tier: AITier? = nil, id: UUID = UUID(), holdsClock: Bool = false, rules: MatchRules? = nil) {
         cancelWork()
         if opponent != .lan, lan.engine != nil { lan.leave() }
         self.opponent = opponent
+        matchRules = opponent == .lan ? rules : nil
         hud.isLANMatch = opponent == .lan
         isStaged = false
         self.side = side
@@ -459,7 +489,10 @@ public final class AppModel: ObservableObject {
     public func play(_ move: Move) {
         guard isPlayersTurn else { return }
         if opponent == .lan {
-            guard lan.play(move) else { return }
+            // The time up to now is the player's own. The increment comes on top of what is left.
+            if clockTimer != nil { tickClock() }
+            guard !game.isOver, lan.play(move) else { return }
+            if let given = lan.engine?.clocks { clocks = given }
         }
         commit(move)
     }
@@ -554,12 +587,13 @@ public final class AppModel: ObservableObject {
         analystStop.raise()
         let stop = StopFlag()
         analystStop = stop
-        guard !isQuiet else { return }
+        guard !isEvaluationLocked else { return evaluation = (0, 0, nil) }
+        guard !isQuiet || analysesWhenQuiet else { return }
         let position = game.position, history = game.history, analyst = analyst
         Task.detached(priority: .utility) { [weak self] in
             guard let result = analyst.analyse(position, history: history, nodes: 250_000, stop: stop), !stop.isRaised else { return }
             await MainActor.run { [weak self] in
-                guard let self, !stop.isRaised else { return }
+                guard let self, !stop.isRaised, !self.isEvaluationLocked else { return }
                 withAnimation(.easeOut(duration: 0.35)) { self.evaluation = (result.score, result.depth, result.mateIn) }
             }
         }
@@ -577,7 +611,7 @@ public final class AppModel: ObservableObject {
 
     /// A game lost on time stays lost: there is no time left to play on with.
     public var canUndo: Bool {
-        guard game.outcome?.reason != .timeout else { return false }
+        guard game.outcome?.reason != .timeout, !isUndoLocked else { return false }
         switch opponent {
         case .local: return !game.moves.isEmpty
         case .computer: return game.moves.contains { $0.piece.side == side }
@@ -610,9 +644,13 @@ public final class AppModel: ObservableObject {
         analyse()
     }
 
-    public var canHint: Bool { isPlayersTurn && !isFindingHint }
+    public var canHint: Bool { isPlayersTurn && !isFindingHint && !isHintLocked }
 
     public func requestHint() {
+        guard !isHintLocked else {
+            hint = nil
+            return refreshMarks()
+        }
         guard canHint else { return }
         if hint != nil {
             hint = nil
@@ -636,7 +674,7 @@ public final class AppModel: ObservableObject {
     }
 
     public func show(_ hint: Hint?) {
-        self.hint = hint
+        self.hint = isHintLocked ? nil : hint
         selection = nil
         refreshMarks()
     }
@@ -744,11 +782,12 @@ public final class AppModel: ObservableObject {
     /// The switch for local network access in System Settings.
     public static let localNetworkSettings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!
 
-    public func hostMatch(side: Side, minutes: Int) {
+    /// Opens a match. Its rules cannot be changed from here on.
+    public func hostMatch(side: Side, rules: MatchRules) {
         notice = nil
         joinText = ""
         lan.stopBrowsing()
-        lan.host(name: preferences.playerName.isEmpty ? "Player" : preferences.playerName, side: side, minutes: minutes > 0 ? minutes : nil)
+        lan.host(name: preferences.playerName.isEmpty ? "Player" : preferences.playerName, side: side, rules: rules)
     }
 
     /// Joins with the text in the code field.
@@ -823,6 +862,7 @@ public final class AppModel: ObservableObject {
         if next.moves.count == game.moves.count + 1, Array(next.moves.dropLast()) == game.moves, let move = next.lastMove {
             commit(move)
             if let given = engine.clocks { clocks = given }
+            lastTick = Date()
         } else if next.moves != game.moves {
             game = next
             afterUndo()
@@ -844,12 +884,13 @@ public final class AppModel: ObservableObject {
             if hadGame { stash() }
             lanOpponent = engine.opponentName ?? "the other player"
             showsNewGame = false
-            start(opponent: .lan, side: engine.localSide, minutes: engine.minutes ?? 0, from: engine.game)
+            start(opponent: .lan, side: engine.localSide, minutes: engine.minutes ?? 0, from: engine.game, rules: engine.rules)
             if let given = engine.clocks { clocks = given }
             chat.reset()
             // An older version on the other Mac cannot chat, so the panel stays out of the way.
             if lan.chat.peerSupportsChat { hud.minimize(.chat) } else { hud.hide(.chat) }
             notice = "Connected to \(engine.opponentName ?? "the other Mac"). You play \(engine.localSide.name)." + (hadGame ? " Your other game is in the archive." : "")
+                + (isKeptByPeer ? "" : " The other Mac runs an older version that cannot lock its aids" + (engine.rules.incrementSeconds > 0 ? ", so nobody gets an increment." : "."))
             tab = .play
         case .synced:
             syncFromLAN()
@@ -861,6 +902,7 @@ public final class AppModel: ObservableObject {
         case .drawDeclined: notice = "The other player declined the draw."
         case .opponentLeft:
             if game.isOver || opponent != .lan { notice = "The other player left the match." } else { interrupt(.left) }
+        case .tamperingRefused: notice = "The other Mac sent a change that breaks the locked rules. It was ignored."
         case .undoRequested, .drawOffered, .latency, .incompatible: break
         }
     }
@@ -901,16 +943,16 @@ public final class AppModel: ObservableObject {
     /// Puts the model into an exact state for window pictures and tests.
     public func stage(game: Game, opponent: Opponent = .computer, side: Side = .white, tier: AITier = .master, selection: Square? = nil,
                       hint: Hint? = nil, evaluation: (score: Int, depth: Int, mate: Int?) = (0, 0, nil), clocks: (white: Double, black: Double)? = nil,
-                      interruption: Interruption? = nil, other: String = "Mira") {
-        start(opponent: opponent, side: side, minutes: 0, from: game)
+                      interruption: Interruption? = nil, other: String = "Mira", rules: MatchRules? = nil) {
+        start(opponent: opponent, side: side, minutes: 0, from: game, rules: rules)
         firstPly = 0
         lanOpponent = other
         isStaged = opponent == .lan
         self.interruption = interruption
         self.tier = tier
         self.selection = selection
-        self.hint = hint
-        self.evaluation = evaluation
+        self.hint = isHintLocked ? nil : hint
+        self.evaluation = isEvaluationLocked ? (0, 0, nil) : evaluation
         self.clocks = clocks
         refreshMarks()
     }

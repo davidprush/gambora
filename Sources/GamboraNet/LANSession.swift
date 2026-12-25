@@ -8,6 +8,8 @@ public struct NearbyMatch: Identifiable, Hashable, Sendable {
     public let name: String
     /// Colour the guest will play, when the host announced it.
     public let guestSide: Side?
+    /// Locked rules of the match. Missing when the host runs a version before 1.3.
+    public let rules: MatchRules?
     public let endpoint: NWEndpoint
     /// Missing when the host runs a version this one cannot play with.
     public let salt: MatchSalt?
@@ -81,6 +83,8 @@ public final class LANSession {
     private struct Candidate: Hashable {
         let endpoint: NWEndpoint
         let salt: MatchSalt
+        /// The rules the player saw before joining.
+        var rules: MatchRules?
     }
 
     private var candidates: [Candidate] = []
@@ -130,11 +134,12 @@ public final class LANSession {
     // MARK: Host
 
     /// Starts listening. The name is shown to nearby players, so it should not be a computer name. The code itself is never broadcast.
-    /// Its salt is, because a guest needs it to make the same key.
-    public func host(code: MatchCode = .random(), name: String, side: Side, minutes: Int? = nil, start: Position = .start, advertise: Bool = true) {
+    /// The rules are fixed from here on, and nearby players see them before they join.
+    /// Its salt is broadcast, because a guest needs it to make the same key.
+    public func host(code: MatchCode = .random(), name: String, side: Side, rules: MatchRules = .standard, start: Position = .start, advertise: Bool = true) {
         leave()
         problem = nil
-        engine = MatchEngine(host: name, side: side, minutes: minutes, start: start)
+        engine = MatchEngine(host: name, side: side, rules: rules, start: start)
         offer = (name, side, advertise)
         codeChanges = 0
         listen(code: code)
@@ -151,8 +156,8 @@ public final class LANSession {
         port = nil
         do {
             let listener = try NWListener(using: LANSession.parameters(key: key))
-            if offer.advertise {
-                let record = NWTXTRecord(["v": String(MatchEngine.version), "guest": offer.side.other.name.lowercased(), "salt": salt.hex])
+            if offer.advertise, let rules = engine?.rules {
+                let record = NWTXTRecord(["v": String(MatchEngine.version), "guest": offer.side.other.name.lowercased(), "salt": salt.hex, "rules": rules.record])
                 listener.service = NWListener.Service(name: String(offer.name.prefix(40)), type: LANSession.serviceType, txtRecord: record)
                 listener.serviceRegistrationUpdateHandler = { [weak self, weak listener] change in
                     MainActor.assumeIsolated {
@@ -327,6 +332,17 @@ public final class LANSession {
     /// Puts a network problem on show, for window pictures.
     public func stage(problem: NetworkProblem?) { self.problem = problem }
 
+    /// Puts found matches on show, for window pictures. The network is not searched then.
+    public func stage(nearby found: [(name: String, guestSide: Side, rules: MatchRules)]) {
+        stopBrowsing()
+        usesBrowser = false
+        isBrowsing = true
+        nearby = found.map {
+            NearbyMatch(id: $0.name, name: $0.name, guestSide: $0.guestSide, rules: $0.rules,
+                        endpoint: .service(name: $0.name, type: LANSession.serviceType, domain: "local.", interface: nil), salt: .random())
+        }
+    }
+
     /// Tests switch the real browser off and report its states themselves.
     var usesBrowser = true
     /// For tests: leaves the features out of the hello, as 1.0 and 1.1 do.
@@ -337,9 +353,8 @@ public final class LANSession {
 
     /// Looks again after the player changed something in System Settings.
     public func retryNetwork() {
-        if let code, let offer, state != .connected, state != .reconnecting, state != .joining {
-            let minutes = engine?.minutes
-            host(code: code, name: offer.name, side: offer.side, minutes: minutes, advertise: offer.advertise)
+        if let code, let offer, let rules = engine?.rules, state != .connected, state != .reconnecting, state != .joining {
+            host(code: code, name: offer.name, side: offer.side, rules: rules, advertise: offer.advertise)
         } else {
             stopBrowsing()
             problem = nil
@@ -361,12 +376,13 @@ public final class LANSession {
         if !results.isEmpty, !isNetworkOpen { networkAnswered(nil) }
         nearby = results.compactMap { result in
             guard case .service(let name, _, let domain, _) = result.endpoint else { return nil }
-            var side: Side?, salt: MatchSalt?
+            var side: Side?, salt: MatchSalt?, rules: MatchRules?
             if case .bonjour(let record) = result.metadata {
                 side = record["guest"] == "white" ? .white : record["guest"] == "black" ? .black : nil
+                rules = record["rules"].flatMap { MatchRules(record: $0) }
                 if record["v"] == String(MatchEngine.version) { salt = record["salt"].flatMap { MatchSalt($0) } }
             }
-            return NearbyMatch(id: name + "." + domain, name: name, guestSide: side, endpoint: result.endpoint, salt: salt)
+            return NearbyMatch(id: name + "." + domain, name: name, guestSide: side, rules: rules, endpoint: result.endpoint, salt: salt)
         }.sorted { $0.name < $1.name }
         if state == .joining, connection == nil, joinedEndpoint == nil {
             candidates = LANSession.candidates(nearby).filter { !refused.contains($0) }
@@ -375,19 +391,19 @@ public final class LANSession {
     }
 
     private static func candidates(_ matches: [NearbyMatch]) -> [Candidate] {
-        matches.compactMap { match in match.salt.map { Candidate(endpoint: match.endpoint, salt: $0) } }
+        matches.compactMap { match in match.salt.map { Candidate(endpoint: match.endpoint, salt: $0, rules: match.rules) } }
     }
 
     /// Joins with a code. Without a match, every match found on the network is tried until one accepts the code.
     public func join(code: MatchCode, name: String, match: NearbyMatch? = nil) {
         if let match {
             guard let salt = match.salt else { return state = .failed("The other Mac runs a different Gambora version.") }
-            join(code: code, name: name, endpoint: match.endpoint, salt: salt)
+            join(code: code, name: name, endpoint: match.endpoint, salt: salt, rules: match.rules)
         } else { begin(code, name, LANSession.candidates(nearby), isSearching: true) }
     }
 
-    func join(code: MatchCode, name: String, endpoint: NWEndpoint, salt: MatchSalt) {
-        begin(code, name, [Candidate(endpoint: endpoint, salt: salt)], isSearching: false)
+    func join(code: MatchCode, name: String, endpoint: NWEndpoint, salt: MatchSalt, rules: MatchRules? = nil) {
+        begin(code, name, [Candidate(endpoint: endpoint, salt: salt, rules: rules)], isSearching: false)
     }
 
     private func begin(_ code: MatchCode, _ name: String, _ found: [Candidate], isSearching: Bool) {
@@ -486,7 +502,10 @@ public final class LANSession {
         lastHeard = Date()
         receive(connection)
         if let greeting = engine?.greeting() {
-            if greetsLikeOlderVersions, case .hello(let version, let name, let snapshot, _) = greeting { send(.hello(version: version, name: name, snapshot: snapshot)) } else { send(greeting) }
+            if greetsLikeOlderVersions, case .hello(let version, let name, var snapshot, _) = greeting {
+                snapshot?.statedRules = nil
+                send(.hello(version: version, name: name, snapshot: snapshot))
+            } else { send(greeting) }
         }
         startHeartbeat()
     }
@@ -560,6 +579,13 @@ public final class LANSession {
         }
         guard var current = engine else { return }
         let result = current.handle(message)
+        // The player chose this match for the rules it announced, so it has to start with them.
+        if result.events.contains(.started), current.role == .guest, let seen = attempting?.rules, seen != current.rules {
+            engine = current
+            leave()
+            state = .failed("The rules of this match are not the ones it announced, so it was not joined.")
+            return
+        }
         engine = current
         result.replies.forEach(send)
         for event in result.events {

@@ -14,6 +14,16 @@ public struct MatchSnapshot: Codable, Equatable, Sendable {
     public var outcome: GameOutcome?
     public var whiteClock: Double?
     public var blackClock: Double?
+    /// Came with 1.3. Older apps leave it out and ignore it.
+    public var statedRules: MatchRules?
+
+    /// A match of an older version has no locked rules and allows everything.
+    public var rules: MatchRules { statedRules ?? .open(minutes: minutes) }
+
+    private enum CodingKeys: String, CodingKey {
+        case matchID, hostSide, minutes, startFEN, moves, revision, outcome, whiteClock, blackClock
+        case statedRules = "rules"
+    }
 }
 
 public enum LANMessage: Codable, Equatable, Sendable {
@@ -63,6 +73,8 @@ public struct MatchEngine: Sendable {
     public enum Event: Equatable, Sendable {
         case started, synced, opponentMoved(Move), undoRequested(Int), undone(Int), undoDeclined
         case drawOffered, drawDeclined, ended, latency(Double), opponentLeft, incompatible
+        /// The other Mac sent a copy of the match that breaks its locked rules. It was ignored.
+        case tamperingRefused
     }
 
     public let role: Role
@@ -71,7 +83,10 @@ public struct MatchEngine: Sendable {
     public private(set) var game: Game
     public private(set) var matchID: UUID
     public private(set) var hostSide: Side
-    public private(set) var minutes: Int?
+    /// Fixed when the match is made. A guest takes them once, with the first copy from the host.
+    public private(set) var rules: MatchRules
+    /// False when the other Mac runs a version before 1.3. It cannot lock its hints and evaluation, or add an increment.
+    public private(set) var peerKeepsRules = true
     public private(set) var revision = 0
     public private(set) var isReady = false
     public private(set) var pendingUndo: (ply: Int, count: Int)?
@@ -81,23 +96,29 @@ public struct MatchEngine: Sendable {
     /// Remaining seconds, white then black. The app writes the running values here.
     public var clocks: (white: Double, black: Double)?
 
-    public init(host name: String, side: Side, minutes: Int?, start: Position = .start) {
+    public init(host name: String, side: Side, rules: MatchRules, start: Position = .start) {
         role = .host
         self.name = name
         hostSide = side
-        self.minutes = minutes
+        self.rules = rules
         matchID = UUID()
         game = Game(start: start)
-        clocks = minutes.map { (Double($0 * 60), Double($0 * 60)) }
+        clocks = rules.minutes.map { (Double($0 * 60), Double($0 * 60)) }
     }
 
     public init(guest name: String) {
         role = .guest
         self.name = name
         hostSide = .white
+        rules = .standard
         matchID = UUID()
         game = Game()
     }
+
+    public var minutes: Int? { rules.minutes }
+
+    /// Seconds a side gets after its move. Both sides get none when one of the two apps cannot add them.
+    public var increment: Int { peerKeepsRules && rules.minutes != nil ? rules.incrementSeconds : 0 }
 
     /// The host plays the chosen colour and the guest gets the other one. Each board faces its own side.
     public var localSide: Side { role == .host ? hostSide : hostSide.other }
@@ -105,7 +126,7 @@ public struct MatchEngine: Sendable {
 
     public var snapshot: MatchSnapshot {
         MatchSnapshot(matchID: matchID, hostSide: hostSide, minutes: minutes, startFEN: game.start.fen, moves: game.moves.map(\.move.uci),
-                      revision: revision, outcome: game.outcome, whiteClock: clocks?.white, blackClock: clocks?.black)
+                      revision: revision, outcome: game.outcome, whiteClock: clocks?.white, blackClock: clocks?.black, statedRules: rules)
     }
 
     /// First message on every new connection, including reconnects.
@@ -120,13 +141,15 @@ public struct MatchEngine: Sendable {
         pendingUndo = nil
         sentUndo = nil
         hasDrawOffer = false
+        let gain = Double(increment)
+        if localSide == .white { clocks?.white += gain } else { clocks?.black += gain }
         let clock = clocks.map { localSide == .white ? $0.white : $0.black }
         return .move(ply: game.moves.count, uci: move.uci, key: MatchEngine.hex(game.position.key), revision: revision, clock: clock)
     }
 
     /// Asks to take back the local player's last move, together with any reply to it.
     public mutating func requestUndo() -> LANMessage? {
-        guard isReady, sentUndo == nil, let last = game.moves.last else { return nil }
+        guard rules.allowTakebacks, isReady, sentUndo == nil, let last = game.moves.last else { return nil }
         let count = last.piece.side == localSide ? 1 : 2
         guard game.moves.count >= count else { return nil }
         sentUndo = (game.moves.count, count)
@@ -136,7 +159,7 @@ public struct MatchEngine: Sendable {
     public mutating func answerUndo(accept: Bool) -> LANMessage? {
         guard let request = pendingUndo else { return nil }
         pendingUndo = nil
-        let valid = accept && request.ply == game.moves.count
+        let valid = accept && rules.allowTakebacks && request.ply == game.moves.count
         if valid { applyUndo(request.count) }
         return .undoReply(accepted: valid, ply: request.ply, count: request.count)
     }
@@ -172,27 +195,32 @@ public struct MatchEngine: Sendable {
     /// Applies one message and returns what to send back and what happened.
     public mutating func handle(_ message: LANMessage, now: Double = Date().timeIntervalSince1970) -> (replies: [LANMessage], events: [Event]) {
         switch message {
-        case .hello(let version, let peer, let theirs, _):
+        case .hello(let version, let peer, let theirs, let features):
             guard version == MatchEngine.version else { return ([.bye], [.incompatible]) }
             opponentName = String(peer.prefix(40))
             let first = !isReady
             if role == .guest {
                 guard let theirs else { return ([], []) }
-                if theirs.matchID != matchID || !isReady {
+                if first {
                     guard adopt(theirs) else { return ([.bye], [.incompatible]) }
-                } else {
-                    merge(theirs)
+                    isReady = true
+                    return ([.sync(snapshot)], [.started])
                 }
-                isReady = true
-                return ([.sync(snapshot)], [first ? .started : .synced])
+                return ([.sync(snapshot)], merge(theirs) == .refused ? [.synced, .tamperingRefused] : [.synced])
             }
-            if let theirs, theirs.matchID == matchID { merge(theirs) }
+            // Decided once, so a later hello cannot switch the increment off.
+            if first { peerKeepsRules = features?.contains(LANFeature.rules) == true }
+            let result = theirs.map { $0.matchID == matchID ? merge($0) : .same } ?? .same
             isReady = true
-            return ([.sync(snapshot)], [first ? .started : .synced])
+            return ([.sync(snapshot)], [first ? .started : .synced] + (result == .refused ? [.tamperingRefused] : []))
 
         case .sync(let theirs):
             guard isReady, theirs.matchID == matchID else { return ([], []) }
-            return merge(theirs) ? ([], [.synced]) : ([], [])
+            switch merge(theirs) {
+            case .taken: return ([], [.synced])
+            case .same: return ([], [])
+            case .refused: return ([], [.tamperingRefused])
+            }
 
         case .move(let ply, let uci, let key, let theirRevision, let clock):
             guard isReady else { return ([], []) }
@@ -206,14 +234,12 @@ public struct MatchEngine: Sendable {
             sentUndo = nil
             hasDrawOffer = false
             sentDrawOffer = false
-            if let clock, clock.isFinite, clocks != nil {
-                if localSide == .white { clocks!.black = max(0, clock) } else { clocks!.white = max(0, clock) }
-            }
+            setOpponentClock(clock)
             return ([], game.isOver ? [.opponentMoved(move), .ended] : [.opponentMoved(move)])
 
         case .undoRequest(let ply, let count):
             let expected = game.moves.last?.piece.side == localSide ? 2 : 1
-            guard isReady, ply == game.moves.count, count == expected, count <= ply else {
+            guard rules.allowTakebacks, isReady, ply == game.moves.count, count == expected, count <= ply else {
                 return ([.undoReply(accepted: false, ply: ply, count: count)], [])
             }
             pendingUndo = (ply, count)
@@ -272,36 +298,60 @@ public struct MatchEngine: Sendable {
         return game
     }
 
+    /// Takes the match of the host, with its rules. That happens once: a running match keeps the rules it started with.
     private mutating func adopt(_ theirs: MatchSnapshot) -> Bool {
-        guard let rebuilt = MatchEngine.rebuild(theirs) else { return false }
+        guard !isReady, theirs.rules.isValid, theirs.minutes == theirs.rules.minutes, theirs.rules.allowTakebacks || theirs.revision == 0,
+              let rebuilt = MatchEngine.rebuild(theirs) else { return false }
         game = rebuilt
         matchID = theirs.matchID
         hostSide = theirs.hostSide
-        minutes = theirs.minutes
+        rules = theirs.rules
+        peerKeepsRules = theirs.statedRules != nil
         revision = theirs.revision
-        clocks = theirs.whiteClock.flatMap { white in theirs.blackClock.map { (white, $0) } }
+        clocks = rules.minutes.map { minutes in
+            let full = Double(minutes * 60)
+            return (max(0, theirs.whiteClock ?? full), max(0, theirs.blackClock ?? full))
+        }
         pendingUndo = nil
         sentUndo = nil
         return true
     }
 
+    private enum Merge { case taken, same, refused }
+
+    /// Whether a copy of the match keeps to what was agreed. Older versions do not know the rules and leave them out.
+    private func agrees(_ theirs: MatchSnapshot) -> Bool {
+        guard theirs.matchID == matchID, theirs.minutes == rules.minutes, theirs.statedRules == nil ? !peerKeepsRules : theirs.statedRules == rules else { return false }
+        // Only a takeback raises the revision.
+        return rules.allowTakebacks || theirs.revision == revision
+    }
+
+    /// Each Mac measures its own time, so only the opponent's clock is taken over. Without takebacks it cannot hold more than was given out.
+    private mutating func setOpponentClock(_ seconds: Double?) {
+        guard let seconds, seconds.isFinite, clocks != nil else { return }
+        let who = localSide.other, played = game.moves.count { $0.piece.side == who }
+        let most = rules.allowTakebacks ? .infinity : Double((rules.minutes ?? 0) * 60 + increment * played)
+        let held = min(max(0, seconds), most)
+        if who == .white { clocks!.white = held } else { clocks!.black = held }
+    }
+
     /// Takes the other copy when it is newer: a higher revision, or the same revision with more moves or a result.
-    @discardableResult
-    private mutating func merge(_ theirs: MatchSnapshot) -> Bool {
+    private mutating func merge(_ theirs: MatchSnapshot) -> Merge {
+        guard agrees(theirs) else { return .refused }
         let mine = snapshot
         let newer = theirs.revision != mine.revision ? theirs.revision > mine.revision
             : theirs.moves.count != mine.moves.count ? theirs.moves.count > mine.moves.count
             : theirs.outcome != nil && mine.outcome == nil
-        guard newer else { return false }
+        guard newer else { return .same }
         // Within one revision the longer game must extend ours; a rewritten past is refused.
-        if theirs.revision == mine.revision, Array(theirs.moves.prefix(mine.moves.count)) != mine.moves { return false }
-        guard theirs.hostSide == hostSide, let rebuilt = MatchEngine.rebuild(theirs) else { return false }
+        if theirs.revision == mine.revision, Array(theirs.moves.prefix(mine.moves.count)) != mine.moves { return .same }
+        guard theirs.hostSide == hostSide, let rebuilt = MatchEngine.rebuild(theirs) else { return .same }
         game = rebuilt
         revision = theirs.revision
         pendingUndo = nil
         sentUndo = nil
-        if let white = theirs.whiteClock, let black = theirs.blackClock, clocks != nil { clocks = (white, black) }
-        return true
+        setOpponentClock(localSide == .white ? theirs.blackClock : theirs.whiteClock)
+        return .taken
     }
 
     static func hex(_ key: UInt64) -> String { String(key, radix: 16) }

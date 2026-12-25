@@ -29,11 +29,11 @@ final class LANChatProtocolTests: XCTestCase {
         XCTAssertEqual(MatchEngine.version, 2)
         guard case .hello(let version, _, _, let features) = MatchEngine(guest: "Mira").greeting() else { return XCTFail("no hello") }
         XCTAssertEqual(version, 2)
-        XCTAssertEqual(features, ["chat"])
+        XCTAssertEqual(features, ["chat", "rules"])
     }
 
     func testOlderVersionsReadTheNewHello() throws {
-        for engine in [MatchEngine(host: "Rowan", side: .white, minutes: 10), MatchEngine(guest: "Mira")] {
+        for engine in [MatchEngine(host: "Rowan", side: .white, rules: .open(minutes: 10)), MatchEngine(guest: "Mira")] {
             guard case .hello(let version, let name, let snapshot, _) = engine.greeting() else { return XCTFail("no hello") }
             let read = try JSONDecoder().decode(OldMessage.self, from: JSONEncoder().encode(engine.greeting()))
             XCTAssertEqual(read, .hello(version: version, name: name, snapshot: snapshot))
@@ -41,7 +41,7 @@ final class LANChatProtocolTests: XCTestCase {
     }
 
     func testTheHelloOfOlderVersionsIsRead() throws {
-        let engine = MatchEngine(host: "Rowan", side: .white, minutes: 10)
+        let engine = MatchEngine(host: "Rowan", side: .white, rules: .open(minutes: 10))
         guard case .hello(_, _, let snapshot, _) = engine.greeting() else { return XCTFail("no hello") }
         let old = try JSONEncoder().encode(OldMessage.hello(version: 2, name: "Rowan", snapshot: snapshot))
         let read = try JSONDecoder().decode(LANMessage.self, from: old)
@@ -73,7 +73,7 @@ final class LANChatProtocolTests: XCTestCase {
     }
 
     func testChatNeverTouchesTheGame() {
-        var engine = MatchEngine(host: "Rowan", side: .white, minutes: 10)
+        var engine = MatchEngine(host: "Rowan", side: .white, rules: .open(minutes: 10))
         let before = engine.greeting()
         let result = engine.handle(.chat(id: UUID(), text: "e2e4", sentAt: 0))
         XCTAssertTrue(result.replies.isEmpty && result.events.isEmpty)

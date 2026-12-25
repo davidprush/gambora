@@ -3,7 +3,9 @@ import Foundation
 /// Things both Macs can say they understand in their hello. The protocol version stays 2, so 1.0 and 1.1 still play.
 public enum LANFeature {
     public static let chat = "chat"
-    static let all = [chat]
+    /// The app keeps the locked match rules and adds the increment. Came with 1.3.
+    public static let rules = "rules"
+    static let all = [chat, rules]
 }
 
 /// One message of the match. It lives in memory only.

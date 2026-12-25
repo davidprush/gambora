@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.0 (2026-12-25)
+
+Settings, saved games and LAN matches of 1.0.0, 1.1.0 and 1.2.0 keep working. Local games and games against the computer are unchanged.
+
+- Match rules: the host sets the clock, hints, live evaluation and takebacks before a LAN match opens. They lock for both players and cannot change during the game.
+- Hints, evaluation and takebacks are off by default in new LAN matches
+- Clocks with seconds per move: 3+2, 10+5 and 15+10, next to 5+0, 10+0, 30+0 and no clock
+- Players see the locked rules in Nearby Games before they join. During the match the rules stand on the board in both layouts.
+- Locked aids are off everywhere: buttons, menus, shortcuts and the engine behind them. When the game is over, it can be analysed freely.
+- Both Macs refuse a copy of the match with other rules, a takeback that was not allowed, and a clock with more time than was given out
+- A match that starts with other rules than it announced is not joined
+- With an older version on the other Mac the match still works. Gambora says that the other side cannot lock its aids, and neither side gets an increment.
+
 ## 1.2.0 (2026-12-25)
 
 Settings, saved games and LAN matches of 1.0.0 and 1.1.0 keep working. The classic layout is still the default and looks as before.

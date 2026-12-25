@@ -142,7 +142,7 @@ final class AppTests: XCTestCase {
         let host = try model(), guest = try model()
         host.settings.values.playerName = "Rowan"
         guest.settings.values.playerName = "Mira"
-        host.hostMatch(side: .white, minutes: 10)
+        host.hostMatch(side: .white, rules: .open(minutes: 10))
         let code = try XCTUnwrap(host.lan.code)
         guest.joinText = code.link.absoluteString
         guest.joinMatch()
@@ -249,7 +249,7 @@ final class AppTests: XCTestCase {
     private func match() async throws -> (AppModel, AppModel) {
         let host = try model(), guest = try model()
         guest.settings.values.playerName = "Mira"
-        host.hostMatch(side: .white, minutes: 10)
+        host.hostMatch(side: .white, rules: .open(minutes: 10))
         guest.joinText = try XCTUnwrap(host.lan.code).description
         guest.joinMatch()
         try await wait("connect") { host.opponent == .lan && guest.opponent == .lan }

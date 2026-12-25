@@ -125,6 +125,10 @@ struct AIView: View {
                         }
                     }
                     Text(hint.detail).font(.system(size: 13)).foregroundStyle(palette.secondary).lineLimit(3)
+                } else if model.isHintLocked {
+                    Label("Hints are locked", systemImage: "lock.fill").font(.system(size: 17, weight: .bold))
+                    Text("The rules of this match allow no hints. They work again when the game is over.").font(.system(size: 13)).foregroundStyle(palette.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("Get a move and the reason for it").font(.system(size: 17, weight: .bold))
                     Text("Hints name the idea, such as a fork, a pin or a free piece, and draw a dashed arc on the board.").font(.system(size: 13)).foregroundStyle(palette.secondary)

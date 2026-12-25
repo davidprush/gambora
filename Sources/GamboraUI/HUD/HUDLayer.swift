@@ -15,6 +15,11 @@ struct HUDLayer: View {
         let panes = hud.panes(in: stage, isLight: !palette.isDark), order = hud.floating
         ZStack(alignment: .topLeading) {
             Color.clear.allowsHitTesting(false)
+            if hud.isOn, let rules = model.lockedRules {
+                // Always there during a match, above the launcher and behind every panel.
+                RulesBadge(rules: rules, isKept: model.isKeptByPeer).padding(.bottom, 62)
+                    .frame(width: stage.width, height: stage.height, alignment: .bottom).allowsHitTesting(false).zIndex(-1)
+            }
             if let drag = hud.drag {
                 // Where the panel came from.
                 RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.cyan.opacity(0.8), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
@@ -135,6 +140,9 @@ struct LANStatus: View {
                     LANLink(model: model)
                 }
                 Text("Local network, encrypted").font(.system(size: 12)).foregroundStyle(palette.secondary)
+                if let rules = model.lockedRules {
+                    Label(rules.summary, systemImage: "lock.fill").font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(palette.text)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

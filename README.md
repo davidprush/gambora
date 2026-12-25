@@ -9,6 +9,7 @@ A native 3D chess app for Apple Silicon Macs, written in Swift, SwiftUI and Meta
 - **Hints that explain themselves.** An arc on the board shows the move, and a note names the tactic.
 - **Fullscreen board.** Press `F` and the board fills the window. Ten floating panels can be dragged, rolled up, minimized or hidden, each with its own opacity and blur.
 - **LAN matches.** Two Macs on one network, joined by a six-character code or an invite link. There are no accounts and no server.
+- **Fair play.** The host sets the clock, hints, evaluation and takebacks before a LAN match opens. Then the rules are locked for both players until the game is over.
 - **LAN chat.** Talk to the other player during a match. Messages stay between the two Macs and end with the match.
 - **Replay Studio.** Drag through any saved game, or branch off and play on from any move.
 - **Eighteen classics.** Famous games from 1851 to 2023, each with its story and turning points to jump to. Take over any position, or copy a game to your own.
@@ -19,6 +20,8 @@ A native 3D chess app for Apple Silicon Macs, written in Swift, SwiftUI and Meta
 | Fullscreen board | LAN chat |
 | --- | --- |
 | ![Fullscreen board with floating panels](docs/screenshots/v120-fullscreen-hud-dark.png) | ![LAN chat](docs/screenshots/v120-lan-chat-light.png) |
+| **Match rules** | **Fair play lock** |
+| ![Match rules on the LAN page](docs/screenshots/v130-lan-host-setup-light.png) | ![A match with locked rules](docs/screenshots/v130-match-hud-locked-dark.png) |
 | **Replay Studio** | **AI opponent** |
 | ![Replay Studio](docs/screenshots/window-replay-light.png) | ![AI opponent](docs/screenshots/window-ai-light.png) |
 | **Classics** | **Audio settings** |
@@ -30,7 +33,7 @@ A native 3D chess app for Apple Silicon Macs, written in Swift, SwiftUI and Meta
 
 Requires macOS 15 or later on Apple Silicon.
 
-1. Open `Gambora-1.2.0.dmg` and drag Gambora to Applications.
+1. Open `Gambora-1.3.0.dmg` and drag Gambora to Applications.
 2. The app is signed ad hoc, not notarized. If macOS blocks the first launch, open System Settings, Privacy & Security, and choose Open Anyway.
 3. macOS asks for local network access the first time you use LAN Match.
 
@@ -44,7 +47,7 @@ swift test
 scripts/build_dmg.sh
 ```
 
-The script writes `dist/Gambora-1.2.0.dmg` and its `.sha256` file.
+The script writes `dist/Gambora-1.3.0.dmg` and its `.sha256` file.
 
 ## How it works
 
@@ -91,6 +94,23 @@ The move records are facts in the public domain. The stories and notes were writ
 Drag a panel by its title bar and double-click the bar to roll it up. Panels snap to the window and to each other within 12 points. Hold `⌥` to place one freely.
 
 The renderer draws the blur itself, in the same frame as the board behind it. It also limits how bright or dark the picture behind a panel may get, so text keeps a contrast of at least 4.5 to 1 at any opacity.
+
+### Match rules
+
+| Rule | Choices | Default |
+| --- | --- | --- |
+| Clock | None, 3+2, 5+0, 10+0, 10+5, 15+10, 30+0 | 10+0 |
+| Hints | Off, On | Off |
+| Live evaluation | Off, On | Off |
+| Takebacks | Off, Ask first | Off |
+
+A clock such as 10+5 gives each side ten minutes, and five seconds after each of its moves.
+
+The rules are part of the match itself and travel in the Bonjour record, so a guest sees them before joining. Each Mac keeps the rules it started with and ignores a copy of the match that differs. Without takebacks, neither Mac asks for one, grants one or accepts a shorter game.
+
+The locks end with the game. They cover Gambora on both Macs, not other software a player may run.
+
+Versions before 1.3 do not know the rules. A match with one still works, but Gambora says that the other Mac cannot lock its aids, and neither side gets an increment.
 
 ### LAN chat
 

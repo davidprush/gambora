@@ -44,8 +44,8 @@ public struct GamboraCommands: Commands {
     private var game: some Commands {
         CommandMenu("Game") {
             Button("New Game…") { model.showsNewGame = true }.keyboardShortcut("n")
-            Button("Undo Move") { model.tab = .play; model.undo() }.keyboardShortcut("u").disabled(!model.canUndo)
-            Button(model.hint == nil ? "Hint" : "Hide Hint") { model.tab = .play; model.requestHint() }.keyboardShortcut("h", modifiers: [.command, .shift]).disabled(!model.canHint)
+            Button(model.isUndoLocked ? "Undo Move (Locked by Match Rules)" : "Undo Move") { model.tab = .play; model.undo() }.keyboardShortcut("u").disabled(!model.canUndo)
+            Button(model.isHintLocked ? "Hint (Locked by Match Rules)" : model.hint == nil ? "Hint" : "Hide Hint") { model.tab = .play; model.requestHint() }.keyboardShortcut("h", modifiers: [.command, .shift]).disabled(!model.canHint)
             Button("Enter Move…") { model.beginMoveEntry() }.keyboardShortcut("k").disabled(!model.isPlayersTurn)
             Divider()
             if model.opponent == .lan { Button("Offer Draw") { model.offerDraw() }.disabled(model.game.isOver) }
@@ -97,7 +97,7 @@ public struct GamboraCommands: Commands {
 
     private var multiplayer: some Commands {
         CommandMenu("Multiplayer") {
-            Button("Host LAN Match") { model.tab = .lan; model.hostMatch(side: .white, minutes: settings.values.clockMinutes) }.disabled(model.lan.engine != nil)
+            Button("Host LAN Match") { model.tab = .lan; model.hostMatch(side: model.hostSide, rules: model.hostRules) }.disabled(model.lan.engine != nil)
             Button("Join with Code…") { model.tab = .lan }.keyboardShortcut("j").disabled(model.lan.engine != nil)
             Button("Share Invite…") { if let code = model.lan.code { Invite.sheet(code, from: nil) } }.disabled(model.lan.engine?.role != .host)
             Divider()

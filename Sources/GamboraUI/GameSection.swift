@@ -30,13 +30,16 @@ struct GameSection: View {
             HStack(alignment: .firstTextBaseline) {
                 Eyebrow(inHUD ? (model.game.isOver ? "Game over" : "\(model.game.position.sideToMove.name) to move") : "Evaluation")
                 Spacer()
-                Text(model.evaluationText).font(.system(size: 22, weight: .bold)).monospacedDigit()
+                if model.isEvaluationLocked {
+                    Label("Locked", systemImage: "lock.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(palette.secondary).frame(height: 26)
+                } else { Text(model.evaluationText).font(.system(size: 22, weight: .bold)).monospacedDigit() }
             }
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color(hex: 0x1A2231))
-                    Capsule().fill(Color(hex: 0xF4F1E8)).frame(width: max(10, geometry.size.width * model.evaluationShare))
+                    if !model.isEvaluationLocked { Capsule().fill(Color(hex: 0xF4F1E8)).frame(width: max(10, geometry.size.width * model.evaluationShare)) }
                 }
+                .opacity(model.isEvaluationLocked ? 0.35 : 1)
                 .overlay(Capsule().strokeBorder(palette.border))
             }
             .frame(height: 12)
@@ -166,10 +169,27 @@ struct GameSection: View {
 
     private var buttons: some View {
         HStack(spacing: 8) {
-            Button("Undo") { model.undo() }.buttonStyle(.app(.plain, wide: true)).disabled(!model.canUndo)
-            Button(model.isFindingHint ? "Finding…" : model.hint == nil ? "Hint" : "Hide Hint") { model.requestHint() }
-                .buttonStyle(.app(.primary, wide: true)).disabled(!model.canHint)
+            Button { model.undo() } label: { LockLabel(title: "Undo", isLocked: model.isUndoLocked) }.buttonStyle(.app(.plain, wide: true)).disabled(!model.canUndo)
+                .help(model.isUndoLocked ? "The rules of this match allow no takebacks" : "Take back the last move")
+            Button { model.requestHint() } label: { LockLabel(title: model.isFindingHint ? "Finding…" : model.hint == nil ? "Hint" : "Hide Hint", isLocked: model.isHintLocked) }
+                .buttonStyle(.app(model.isHintLocked ? .plain : .primary, wide: true)).disabled(!model.canHint)
+                .help(model.isHintLocked ? "The rules of this match allow no hints" : "Show a good move and the reason for it")
             Button("New Game") { model.showsNewGame = true }.buttonStyle(.app(.plain, wide: true))
         }
+    }
+}
+
+/// A button title that shows a lock while the rules of a match forbid the action.
+struct LockLabel: View {
+    let title: String
+    let isLocked: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if isLocked { Image(systemName: "lock.fill").font(.system(size: 10, weight: .bold)) }
+            Text(title)
+        }
+        .accessibilityElement()
+        .accessibilityLabel(isLocked ? "\(title), locked by the match rules" : title)
     }
 }

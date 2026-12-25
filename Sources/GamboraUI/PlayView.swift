@@ -23,7 +23,13 @@ struct PlayView: View {
         GeometryReader { geometry in
             BoardView(controller: board, preferences: settings.values)
                 .overlay(alignment: .topLeading) {
-                    if !hud.isOn { Pill(text: board.preset.caption, color: palette.cyan).background(palette.card.opacity(0.85), in: Capsule()).padding(16) }
+                    if !hud.isOn {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Pill(text: board.preset.caption, color: palette.cyan).background(palette.card.opacity(0.85), in: Capsule())
+                            if let rules = model.lockedRules { RulesBadge(rules: rules, isKept: model.isKeptByPeer) }
+                        }
+                        .padding(16)
+                    }
                 }
                 .overlay(alignment: .topTrailing) { if !hud.isOn { CameraBar(board: board).padding(16) } }
                 .overlay(alignment: .bottomLeading) {

@@ -113,6 +113,50 @@ enum WindowPictures {
         }
     }
 
+    /// Match rules and the fair play lock, as separate files for version 1.3.
+    static func runRules(_ target: URL) throws {
+        folder = target
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        NSApplication.shared.setActivationPolicy(.accessory)
+        try RendererStore.shared.loadNow()
+        let game = middleGame(), minimum = CGSize(width: 1100, height: 720), strict = MatchRules(minutes: 10, incrementSeconds: 5)
+        for (theme, suffix) in [(ThemeMode.dark, "dark"), (.light, "light")] {
+            let host = try model(theme)
+            host.tab = .lan
+            host.lan.stage(nearby: [])
+            host.hostRules.timeControl = TimeControl(minutes: 10, increment: 5)
+            try window(RootView(model: host), "v130-lan-host-setup-\(suffix)", theme)
+            try window(RootView(model: host), "v130-lan-host-setup-minimum-\(suffix)", theme, size: minimum)
+            host.lan.host(code: MatchCode("GMB-4829KX")!, name: "Player 1", side: .white, rules: strict, advertise: false)
+            try window(RootView(model: host), "v130-lan-host-locked-\(suffix)", theme)
+            try window(RootView(model: host), "v130-lan-host-locked-minimum-\(suffix)", theme, size: minimum)
+            host.lan.leave()
+
+            let guest = try model(theme)
+            guest.tab = .lan
+            guest.lan.stage(nearby: [("Player 1", .black, strict), ("Player 3", .white, MatchRules(minutes: nil, hints: true, liveEval: true, allowTakebacks: true))])
+            guest.joinText = "GMB-4829KX"
+            try window(RootView(model: guest), "v130-lan-join-\(suffix)", theme)
+            try window(RootView(model: guest), "v130-lan-join-minimum-\(suffix)", theme, size: minimum)
+
+            func match(_ name: String, rules: MatchRules, on: Bool, size: CGSize = CGSize(width: 1440, height: 872), _ arrange: (AppModel) -> Void = { _ in }) throws {
+                let app = try model(theme)
+                app.hud.reducesTransparency = false
+                app.stage(game: game, opponent: .lan, selection: Squares.parse("f3"), evaluation: (34, 14, nil), clocks: (522, 555), other: "Player 2", rules: rules)
+                app.stagedLatency = 4.8
+                if on { app.hud.setOn(true) }
+                arrange(app)
+                try window(RootView(model: app), "v130-\(name)-\(suffix)", theme, size: size)
+            }
+            try match("match-classic-locked", rules: strict, on: false)
+            try match("match-classic-locked-minimum", rules: strict, on: false, size: minimum)
+            try match("match-hud-locked", rules: strict, on: true) { $0.hud.restore(.lanStatus) }
+            try match("match-hud-locked-minimum", rules: strict, on: true, size: minimum)
+            try match("match-classic-allowed", rules: MatchRules(minutes: 10, incrementSeconds: 5, hints: true, liveEval: true, allowTakebacks: true), on: false)
+            try match("ai-page-locked", rules: strict, on: false) { $0.tab = .ai }
+        }
+    }
+
     static func middleGame() -> Game {
         var game = Game()
         for san in "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O h3 Nb8 d4 Nbd7".split(separator: " ") { game.play(san: String(san)) }
@@ -212,7 +256,7 @@ enum WindowPictures {
             let lan = try model(theme)
             lan.tab = .lan
             try window(RootView(model: lan), "window-lan-start-\(suffix)", theme)
-            lan.lan.host(code: MatchCode("GMB-4829KX")!, name: "Rowan", side: .white, minutes: 10, advertise: false)
+            lan.lan.host(code: MatchCode("GMB-4829KX")!, name: "Rowan", side: .white, advertise: false)
             try window(RootView(model: lan), "window-lan-host-\(suffix)", theme)
             lan.lan.leave()
             lan.lan.stage(problem: .denied)

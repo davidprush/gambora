@@ -6,8 +6,6 @@ import SwiftUI
 struct LANView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var settings: AppSettings
-    @State private var side = Side.white
-    @State private var minutes = 10
     @State private var share: NSView?
     @Environment(\.palette) private var palette
 
@@ -28,9 +26,9 @@ struct LANView: View {
                     VStack(spacing: 14) {
                         stepsCard
                         if let code = lan.code { sentCard(code).frame(height: 168) }
-                        connectionCard.frame(height: 150)
+                        connectionCard.frame(height: 160)
                     }
-                    .frame(maxWidth: 480)
+                    .frame(maxWidth: 430)
                 } else {
                     VStack(spacing: 14) {
                         hostCard
@@ -38,8 +36,8 @@ struct LANView: View {
                     }
                     VStack(spacing: 14) {
                         nearbyCard
-                        joinCard.frame(height: 190)
-                        connectionCard.frame(height: 150)
+                        joinCard.frame(height: 160)
+                        connectionCard.frame(height: 160)
                     }
                 }
             }
@@ -101,10 +99,17 @@ struct LANView: View {
                     if lan.codeChanges > 0 {
                         Label("Someone tried wrong codes, so this code is new. Send it again.", systemImage: "lock.rotation").font(.system(size: 13, weight: .medium)).foregroundStyle(palette.red)
                     }
+                    if let rules = lan.engine?.rules {
+                        HStack(spacing: 12) {
+                            RulesTags(rules: rules)
+                            Spacer(minLength: 0)
+                            Text("Locked for both players").font(.system(size: 12)).foregroundStyle(palette.secondary).lineLimit(1)
+                        }
+                    }
                     HostPreview(side: lan.engine?.localSide ?? .white, preferences: settings.values)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .overlay(alignment: .topLeading) {
-                            Pill(text: "You play \(lan.engine?.localSide.name ?? "White") · \(lan.engine?.minutes.map { "\($0) min each" } ?? "no clock")", color: palette.cyan)
+                            Pill(text: "You play \(lan.engine?.localSide.name ?? "White")", color: palette.cyan)
                                 .background(palette.card.opacity(0.85), in: Capsule()).padding(12)
                         }
                         .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -117,29 +122,51 @@ struct LANView: View {
                         Button(lan.state == .hosting ? "Stop Hosting" : "Leave Match") { model.requestLeave() }.buttonStyle(.app(.danger))
                     }
                 } else {
-                    Text("Open a match on this Mac, then send the code to the other player.").font(.system(size: 13)).foregroundStyle(palette.secondary)
-                    setting("You play") { Choices(values: [(Side.white, "White"), (.black, "Black")], selection: $side, label: "Your colour") }
-                    setting("Clock") { Choices(values: [(0, "None"), (5, "5 min"), (10, "10 min"), (30, "30 min")], selection: $minutes, label: "Clock") }
-                    setting("Your name") {
+                    setting("You play") { Choices(values: [(Side.white, "White"), (.black, "Black")], selection: $model.hostSide, label: "Your colour") }
+                    setting("Your name", "Nearby players see it.") {
                         Field(prompt: "Player", text: $settings.values.playerName, onFocus: { model.isTyping = $0 }).frame(width: 210)
                     }
-                    Text("Nearby players see this name.").font(.system(size: 12)).foregroundStyle(palette.muted)
-                    HostPreview(side: side, preferences: settings.values)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(palette.border))
-                    Button("Host Match") { model.hostMatch(side: side, minutes: minutes) }.buttonStyle(.app(.primary, wide: true)).disabled(lan.state == .connected)
+                    Divider().overlay(palette.border)
+                    setting("Clock") {
+                        Choices(values: TimeControl.presets.map { ($0, $0.minutes == nil ? "None" : $0.title) }, selection: $model.hostRules.timeControl, label: "Minutes and seconds per move")
+                    }
+                    HStack(alignment: .top, spacing: 12) {
+                        rule("Hints", "On", $model.hostRules.hints)
+                        rule("Live evaluation", "On", $model.hostRules.liveEval)
+                        rule("Takebacks", "Ask first", $model.hostRules.allowTakebacks)
+                    }
+                    Label("These rules lock when the match opens and are the same for both players.", systemImage: "lock.fill")
+                        .font(.system(size: 12)).foregroundStyle(palette.secondary).lineLimit(1).minimumScaleFactor(0.85)
+                    // A small window has no room for a useful picture.
+                    GeometryReader { geometry in
+                        if geometry.size.height > 70 {
+                            HostPreview(side: model.hostSide, preferences: settings.values)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(palette.border))
+                        }
+                    }
+                    Button("Host Match") { model.hostMatch(side: model.hostSide, rules: model.hostRules) }.buttonStyle(.app(.primary, wide: true)).disabled(lan.state == .connected)
                 }
             }
         }
     }
 
-    private func setting<Control: View>(_ title: String, @ViewBuilder _ control: () -> Control) -> some View {
-        HStack {
+    private func setting<Control: View>(_ title: String, _ detail: String? = nil, @ViewBuilder _ control: () -> Control) -> some View {
+        HStack(spacing: 6) {
             Text(title).font(.system(size: 13, weight: .medium))
-            Spacer()
+            if let detail { Text(detail).font(.system(size: 12)).foregroundStyle(palette.muted) }
+            Spacer(minLength: 0)
             control()
         }
+        .lineLimit(1)
+    }
+
+    private func rule(_ title: String, _ on: String, _ value: Binding<Bool>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.system(size: 13, weight: .medium))
+            Choices(values: [(false, "Off"), (true, on)], selection: value, label: title)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// What the other player does, in order.
@@ -239,15 +266,18 @@ struct LANView: View {
                     ScrollView {
                         VStack(spacing: 8) {
                             ForEach(lan.nearby) { match in
-                                HStack(spacing: 12) {
-                                    Text("G").font(.system(size: 16, weight: .bold)).foregroundStyle(palette.gold).frame(width: 34, height: 34)
-                                        .background(palette.raised, in: RoundedRectangle(cornerRadius: 8))
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("Gambora match · \(match.name)").font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                                        Text(match.salt == nil ? "Runs a different Gambora version" : match.guestSide.map { "You would play \($0.name)" } ?? "Waiting for opponent").font(.system(size: 12)).foregroundStyle(palette.secondary)
+                                VStack(alignment: .leading, spacing: 9) {
+                                    HStack(spacing: 12) {
+                                        Text("G").font(.system(size: 16, weight: .bold)).foregroundStyle(palette.gold).frame(width: 34, height: 34)
+                                            .background(palette.raised, in: RoundedRectangle(cornerRadius: 8))
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("Gambora match · \(match.name)").font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                                            Text(match.salt == nil ? "Runs a different Gambora version" : match.guestSide.map { "You would play \($0.name)" } ?? "Waiting for opponent").font(.system(size: 12)).foregroundStyle(palette.secondary)
+                                        }
+                                        Spacer()
+                                        Button("Join") { model.joinMatch(match) }.buttonStyle(.app(.primary)).disabled(isBusy || match.salt == nil)
                                     }
-                                    Spacer()
-                                    Button("Join") { model.joinMatch(match) }.buttonStyle(.app(.primary)).disabled(isBusy || match.salt == nil)
+                                    if let rules = match.rules { RulesTags(rules: rules) }
                                 }
                                 .padding(10)
                                 .background(palette.inset, in: RoundedRectangle(cornerRadius: 10))
@@ -306,13 +336,14 @@ struct LANView: View {
                     }
                 }
                 Text(detail).font(.system(size: 12)).foregroundStyle(palette.secondary)
+                if let engine = lan.engine, engine.isReady { RulesBadge(rules: model.lockedRules ?? engine.rules, isKept: model.isKeptByPeer) }
             }
         }
     }
 
     private var detail: String {
         switch lan.state {
-        case .connected: return (lan.latency.map { String(format: "%.1f ms · ", $0) } ?? "") + "Encrypted · Undo needs both players"
+        case .connected: return (lan.latency.map { String(format: "%.1f ms · ", $0) } ?? "") + "Encrypted" + (lan.engine?.rules.allowTakebacks == true ? " · Undo needs both players" : "")
         case .reconnecting: return "Moves are kept and sent when the connection is back. Your choices are on the board."
         default: return "Moves are checked on both Macs, and a dropped connection resumes by itself."
         }
