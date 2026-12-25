@@ -76,4 +76,4 @@ To find out whether macOS allows local network access, Gambora briefly announces
 
 ## License
 
-[MIT](LICENSE). Third-party licenses are listed in [NOTICE](NOTICE).
+[MIT](LICENSE). Third-party code, including the code MLX carries, is listed in [NOTICE](NOTICE). The full license texts are in [LICENSES](LICENSES) and inside the app.
