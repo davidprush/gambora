@@ -85,6 +85,7 @@ public final class SceneRenderer: @unchecked Sendable {
     /// Pieces already drawn into the shadow map. Turning the camera does not move shadows, so the map is kept.
     private var shadowedPieces: [PieceInstance]?
     private var targets: Targets?
+    private let glassStage: GlassStage
 
     private struct Targets {
         let width: Int, height: Int
@@ -101,6 +102,7 @@ public final class SceneRenderer: @unchecked Sendable {
         self.device = device
         guard let queue = device.makeCommandQueue() else { throw Failure.noQueue }
         self.queue = queue
+        glassStage = try GlassStage(device: device)
         let options = MTLCompileOptions()
         let library = try device.makeLibrary(source: Shaders.source, options: options)
 
@@ -315,9 +317,14 @@ public final class SceneRenderer: @unchecked Sendable {
 
     // MARK: Encoding
 
-    /// Draws into the given texture, which must use the renderer's colour format.
+    /// Draws into the given texture, which must use the renderer's colour format. Glass is measured in points, with scale pixels to a point.
     func encode(_ scene: BoardScene, camera: OrbitCamera, style: RenderStyle, blackAtBottom: Bool, into output: MTLTexture,
-                buffer: MTLCommandBuffer, bare: Bool = false) throws {
+                buffer: MTLCommandBuffer, bare: Bool = false, glass: [GlassPane] = [], scale: Double = 2) throws {
+        guard glass.isEmpty else {
+            let canvas = try glassStage.canvas(width: output.width, height: output.height)
+            try encode(scene, camera: camera, style: style, blackAtBottom: blackAtBottom, into: canvas, buffer: buffer, bare: bare)
+            return try glassStage.encode(glass, scale: scale, into: output, buffer: buffer)
+        }
         let width = output.width, height = output.height
         let targets = try prepare(width: width, height: height, shadow: style.shadows.mapSize)
         let aspect = Float(width) / Float(height)
@@ -449,7 +456,7 @@ public final class SceneRenderer: @unchecked Sendable {
 
     /// Draws many frames the way the window does, with up to three under way at once and the camera turning, and returns the seconds per frame.
     /// This is what the display sees over time, including the overlap between frames.
-    func sustainedFrameTime(_ scenes: [BoardScene], camera: OrbitCamera, style: RenderStyle, frames: Int, width: Int, height: Int) throws -> Double {
+    func sustainedFrameTime(_ scenes: [BoardScene], camera: OrbitCamera, style: RenderStyle, frames: Int, width: Int, height: Int, glass: [GlassPane] = []) throws -> Double {
         let outputs = try (0..<3).map { _ in try SceneRenderer.texture(device, SceneRenderer.colorFormat, width, height, usage: .renderTarget) }
         let gate = DispatchSemaphore(value: 3)
         var camera = camera, first: MTLCommandBuffer?, last: MTLCommandBuffer?
@@ -459,7 +466,7 @@ public final class SceneRenderer: @unchecked Sendable {
             camera.update(1.0 / 120)
             guard let buffer = queue.makeCommandBuffer() else { throw Failure.noQueue }
             buffer.addCompletedHandler { _ in gate.signal() }
-            try encode(scenes[index % scenes.count], camera: camera, style: style, blackAtBottom: false, into: outputs[index % 3], buffer: buffer)
+            try encode(scenes[index % scenes.count], camera: camera, style: style, blackAtBottom: false, into: outputs[index % 3], buffer: buffer, glass: glass)
             buffer.commit()
             // The first frames fill caches and wake the GPU, so counting starts later.
             if index == 29 { first = buffer }
@@ -474,10 +481,10 @@ public final class SceneRenderer: @unchecked Sendable {
 
     /// Draws one still picture. With bare set, only the pieces appear, on a transparent ground.
     public func image(_ scene: BoardScene, camera: OrbitCamera, style: RenderStyle = RenderStyle(), blackAtBottom: Bool = false,
-                      width: Int, height: Int, bare: Bool = false) throws -> CGImage {
+                      width: Int, height: Int, bare: Bool = false, glass: [GlassPane] = []) throws -> CGImage {
         let output = try SceneRenderer.texture(device, SceneRenderer.colorFormat, width, height, usage: [.renderTarget, .shaderRead], storage: .shared)
         guard let buffer = queue.makeCommandBuffer() else { throw Failure.noQueue }
-        try encode(scene, camera: camera, style: style, blackAtBottom: blackAtBottom, into: output, buffer: buffer, bare: bare)
+        try encode(scene, camera: camera, style: style, blackAtBottom: blackAtBottom, into: output, buffer: buffer, bare: bare, glass: glass)
         buffer.commit()
         buffer.waitUntilCompleted()
         if let error = buffer.error { throw error }

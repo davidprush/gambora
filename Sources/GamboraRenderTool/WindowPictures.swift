@@ -53,6 +53,66 @@ enum WindowPictures {
         }
     }
 
+    /// The floating panels and the LAN chat, as separate files for version 1.2.
+    static func runHUD(_ target: URL) throws {
+        folder = target
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        NSApplication.shared.setActivationPolicy(.accessory)
+        try RendererStore.shared.loadNow()
+        let game = middleGame(), found = ChessAI(tableBits: 18).analyse(game.position, nodes: 400_000)!
+        for (theme, suffix) in [(ThemeMode.dark, "dark"), (.light, "light")] {
+            func scene(_ name: String, lan: Bool = false, on: Bool = true, size: CGSize = CGSize(width: 1440, height: 872), _ arrange: (AppModel) -> Void = { _ in }) throws {
+                let app = try model(theme)
+                // Pictures look the same on every Mac, whatever its accessibility settings are.
+                app.hud.reducesTransparency = false
+                app.stage(game: game, opponent: lan ? .lan : .computer, selection: Squares.parse("f3"), evaluation: (found.score, found.depth, nil), clocks: (522, 555), other: "Player 2")
+                app.stagedLatency = 4.8
+                if on { app.hud.setOn(true) }
+                arrange(app)
+                try window(RootView(model: app), "v120-\(name)-\(suffix)", theme, size: size)
+            }
+            func say(_ app: AppModel, unread: Int = 0) {
+                let start = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 10, hour: 20, minute: 14))!
+                app.chat.stage([(false, "Good luck! Nice board.", 0), (true, "Thanks, you too.", 25), (false, "That knight move was strong.", 310), (true, "Your castle looks solid though.", 335), (false, "Rematch after this one?", 350), (true, "Sure!", 362)].map {
+                    LANChatEntry(isMine: $0.0, text: $0.1, time: start.addingTimeInterval($0.2))
+                }, unread: unread)
+            }
+            try scene("classic-docked", on: false)
+            try scene("fullscreen-hud")
+            try scene("fullscreen-hud-minimum", size: CGSize(width: 1100, height: 720))
+            try scene("shaded-minimized") { app in
+                for id in [HUDPanelID.moves, .clocks, .evaluation] { app.hud.toggleShade(id) }
+                app.hud.minimize(.controls)
+                app.hud.hide(.camera)
+            }
+            try scene("appearance-popover") { app in
+                app.hud.setGlass(.clear, of: .evaluation)
+                app.hud.setGlass(.solid, of: .moves)
+                app.hud.restore(.captured)
+                app.hud.appearance = .clocks
+            }
+            try scene("launcher") { $0.hud.showLauncher() }
+            try scene("tactical") { $0.hud.apply(.tactical) }
+            try scene("broadcast") { $0.hud.apply(.broadcast) }
+            try scene("lan-chat", lan: true) { app in
+                say(app)
+                app.hud.toggleShade(.moves)
+                app.hud.restore(.chat)
+                app.hud.setGlass(HUDGlass(opacity: 0.55, blur: 22), of: .chat)
+                app.hud.appearance = .chat
+            }
+            try scene("lan-chat-unread", lan: true) { say($0, unread: 2) }
+            try scene("lan-chat-classic", lan: true, on: false) { app in
+                say(app)
+                app.hud.restore(.chat)
+            }
+            let options = try model(theme)
+            options.hud.reducesTransparency = false
+            options.settingsSection = .hud
+            try window(SettingsView(model: options), "v120-settings-hud-\(suffix)", theme, size: CGSize(width: 720, height: 540))
+        }
+    }
+
     static func middleGame() -> Game {
         var game = Game()
         for san in "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O h3 Nb8 d4 Nbd7".split(separator: " ") { game.play(san: String(san)) }
@@ -193,7 +253,7 @@ enum WindowPictures {
 
     static func window<Content: View>(_ view: Content, _ name: String, _ theme: ThemeMode, size: CGSize = CGSize(width: 1440, height: 872)) throws {
         let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -6000, y: 0), size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = name.hasPrefix("settings") ? "Settings" : "Gambora"
+        window.title = name.contains("settings") ? "Settings" : "Gambora"
         window.appearance = NSAppearance(named: theme == .dark ? .darkAqua : .aqua)
         window.isReleasedWhenClosed = false
         let hosting = NSHostingView(rootView: view.environment(\.stillBoard, true).frame(width: size.width, height: size.height))

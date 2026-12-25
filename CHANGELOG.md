@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.0 (2026-12-25)
+
+Settings, saved games and LAN matches of 1.0.0 and 1.1.0 keep working. The classic layout is still the default and looks as before.
+
+- Fullscreen Board: press `F`, use the button in the tab bar or the View menu, and the board fills the window with floating panels over it. Gambora remembers the last layout.
+- Ten panels to drag, roll up to the title bar, minimize to a tray at the bottom, or hide. They snap to the window and to each other within 12 points, and `⌥` places them freely.
+- Closed panels come back from the launcher, the tray, the View menu or `⌥⌘1` to `⌥⌘9`
+- Opacity from 20 to 100% and background blur from 0 to 30 points for each panel, with Clear, Frosted and Solid presets. Text stays readable at every setting, and Reduce Transparency makes panels solid.
+- Layouts: Classic Docked, Immersive, Tactical and Broadcast / Demo, plus Reset Layout
+- Settings has a HUD page
+- LAN Chat between both players, over the encrypted connection of the match. Messages can have 500 characters, wait while a lost connection comes back, and are gone when the match is.
+- Players on 1.0.0 and 1.1.0 can still join and be joined. Chat stays off in those matches.
+- The disk image carries its version in the name
+
 ## 1.1.0 (2026-12-25)
 
 Saved games and LAN matches work with 1.0.0 in both directions.

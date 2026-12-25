@@ -8,6 +8,8 @@ import MetalKit
 public protocol BoardMetalViewSource: AnyObject {
     /// Advances by the given seconds and returns what to draw. Drawing stops when moving is false.
     func nextFrame(_ seconds: Double, size: CGSize) -> (scene: BoardScene, camera: OrbitCamera, style: RenderStyle, blackAtBottom: Bool, moving: Bool)
+    /// Glass in front of the board at this moment, and whether it is still changing.
+    func glass() -> (panes: [GlassPane], moving: Bool)
     func clicked(at point: CGPoint, size: CGSize)
     func hovered(at point: CGPoint?, size: CGSize)
     func orbit(dx: CGFloat, dy: CGFloat)
@@ -98,12 +100,25 @@ public final class BoardMetalView: MTKView, MTKViewDelegate {
 
     public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { wake() }
 
+    /// Size of the last frame, in pixels.
+    private var drawnSize = CGSize.zero
+
+    /// A new size is drawn at once, in the same screen update as the layout, so the old frame is never stretched or left blank.
+    override public func layout() {
+        super.layout()
+        guard window != nil, source != nil, drawnSize != .zero, drawableSize != drawnSize, drawableSize == convertToBacking(bounds.size) else { return }
+        presentsWithTransaction = true
+        draw()
+        presentsWithTransaction = false
+    }
+
     public func draw(in view: MTKView) {
         guard let source, drawableSize.width >= 2, drawableSize.height >= 2 else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let seconds = lastFrame == 0 ? 0 : min(now - lastFrame, 0.1)
         lastFrame = now
-        let frame = source.nextFrame(seconds, size: bounds.size)
+        let frame = source.nextFrame(seconds, size: bounds.size), glass = source.glass()
+        drawnSize = drawableSize
         guard inFlight.wait(timeout: .now() + 0.05) == .success else { return }
         guard let drawable = currentDrawable, let buffer = renderer.queue.makeCommandBuffer() else {
             inFlight.signal()
@@ -112,13 +127,18 @@ public final class BoardMetalView: MTKView, MTKViewDelegate {
         let gate = inFlight
         buffer.addCompletedHandler { _ in gate.signal() }
         do {
-            try renderer.encode(frame.scene, camera: frame.camera, style: frame.style, blackAtBottom: frame.blackAtBottom, into: drawable.texture, buffer: buffer)
-            buffer.present(drawable)
+            try renderer.encode(frame.scene, camera: frame.camera, style: frame.style, blackAtBottom: frame.blackAtBottom, into: drawable.texture, buffer: buffer,
+                                glass: glass.panes, scale: bounds.width > 0 ? drawableSize.width / bounds.width : 2)
+            if !presentsWithTransaction { buffer.present(drawable) }
         } catch {
             NSLog("Gambora could not draw a frame: %@", String(describing: error))
         }
         buffer.commit()
-        if !frame.moving { isPaused = true }
+        if presentsWithTransaction {
+            buffer.waitUntilScheduled()
+            drawable.present()
+        }
+        if !frame.moving, !glass.moving { isPaused = true }
     }
 
     // MARK: Input

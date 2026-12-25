@@ -50,6 +50,8 @@ public final class AppModel: ObservableObject {
     public let lan: LANSession
     public let replay: ReplayModel
     public let sound: SoundPlayer
+    public let hud: HUDPanelManager
+    public let chat: LANChatModel
 
     @Published public var tab = AppTab.play {
         // Bonjour looks for matches only while the LAN page is open, or while a join is under way.
@@ -110,6 +112,8 @@ public final class AppModel: ObservableObject {
         isQuiet = quiet
         sound = SoundPlayer(isSilent: quiet)
         lan = LANSession()
+        hud = HUDPanelManager(settings: settings)
+        chat = LANChatModel(session: lan)
         player = ChessAI(tableBits: 19)
         analyst = ChessAI(tableBits: 17)
         let store = archive ?? (try? ArchiveStore())
@@ -131,6 +135,12 @@ public final class AppModel: ObservableObject {
         board.onTarget = { [weak self] hit in self?.target(hit) }
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification).sink { [weak self] _ in self?.lan.retryAfterDenial() }.store(in: &links)
         board.onKey = { [weak self] key in self?.press(key) ?? false }
+        chat.isOnScreen = { [weak self] in self.map { $0.tab == .play && $0.hud.isOpen(.chat) } ?? false }
+        chat.onArrival = { [weak self] in self?.sound.play(.select) }
+        // Seeing the messages counts as reading them, whichever way the panel was opened.
+        Publishers.Merge(hud.objectWillChange, $tab.map { _ in () }).receive(on: DispatchQueue.main).sink { [weak self] in
+            if let self, self.chat.isOnScreen() { self.chat.markRead() }
+        }.store(in: &links)
 
         resumeOrStart()
         isReady = true
@@ -157,7 +167,7 @@ public final class AppModel: ObservableObject {
         switch opponent {
         case .local: return true
         case .computer: return game.position.sideToMove == side
-        case .lan: return game.position.sideToMove == side && (lan.state == .connected || lan.state == .reconnecting)
+        case .lan: return game.position.sideToMove == side && (lan.state == .connected || lan.state == .reconnecting || isStaged && interruption == nil)
         }
     }
 
@@ -166,6 +176,16 @@ public final class AppModel: ObservableObject {
         case .local: return who.name
         case .computer: return who == side ? "You · \(who.name)" : "Gambora AI · \(tier.title)"
         case .lan: return who == side ? "You · \(who.name)" : lanOpponent + " · \(who.name)"
+        }
+    }
+
+    /// True while a lost LAN connection may still come back.
+    var isReconnecting: Bool { opponent == .lan && !game.isOver && lan.state == .reconnecting }
+
+    /// White's lead in points. It is counted on the board, so promotions and set-up positions are right.
+    var materialLead: Int {
+        PieceKind.allCases.reduce(0) { sum, kind in
+            sum + kind.points * (game.position.bitboard(.white, kind).nonzeroBitCount - game.position.bitboard(.black, kind).nonzeroBitCount)
         }
     }
 
@@ -210,6 +230,8 @@ public final class AppModel: ObservableObject {
         cancelWork()
         if opponent != .lan, lan.engine != nil { lan.leave() }
         self.opponent = opponent
+        hud.isLANMatch = opponent == .lan
+        isStaged = false
         self.side = side
         self.tier = tier ?? settings.values.tier
         self.firstPly = firstPly
@@ -466,6 +488,16 @@ public final class AppModel: ObservableObject {
     /// The sound for a game that ends without a move on the board.
     private func playEnding() { sound.play(game.outcome?.winner == nil ? .draw : .checkmate) }
 
+    // MARK: Fullscreen board
+
+    /// The key F works on the Play page while nothing is being typed or asked.
+    public var canToggleHUD: Bool {
+        tab == .play && !isTyping && !showsNewGame && question == nil && interruption == nil && !showsMoveEntry && promotionChoices.isEmpty
+    }
+
+    /// Changes between the classic layout and the board that fills the window. Position, selection, camera and clocks go on untouched.
+    public func toggleHUD() { hud.setOn(!hud.isOn) }
+
     public func toggleSound() { settings.values.audio.isOn.toggle() }
 
     func refreshMarks() {
@@ -549,7 +581,7 @@ public final class AppModel: ObservableObject {
         switch opponent {
         case .local: return !game.moves.isEmpty
         case .computer: return game.moves.contains { $0.piece.side == side }
-        case .lan: return lan.state == .connected && lan.engine?.sentUndo == nil && game.moves.contains { $0.piece.side == side }
+        case .lan: return (lan.state == .connected || isStaged && interruption == nil) && lan.engine?.sentUndo == nil && game.moves.contains { $0.piece.side == side }
         }
     }
 
@@ -743,6 +775,8 @@ public final class AppModel: ObservableObject {
 
     private func lanChanged() {
         objectWillChange.send()
+        chat.update()
+        hud.isReconnecting = isReconnecting
         // Looking for matches goes on only while the LAN page is open or a join needs it.
         if tab != .lan, lan.isBrowsing, lan.state != .joining { lan.stopBrowsing() }
         guard opponent == .lan else { return }
@@ -812,6 +846,9 @@ public final class AppModel: ObservableObject {
             showsNewGame = false
             start(opponent: .lan, side: engine.localSide, minutes: engine.minutes ?? 0, from: engine.game)
             if let given = engine.clocks { clocks = given }
+            chat.reset()
+            // An older version on the other Mac cannot chat, so the panel stays out of the way.
+            if lan.chat.peerSupportsChat { hud.minimize(.chat) } else { hud.hide(.chat) }
             notice = "Connected to \(engine.opponentName ?? "the other Mac"). You play \(engine.localSide.name)." + (hadGame ? " Your other game is in the archive." : "")
             tab = .play
         case .synced:
@@ -857,6 +894,10 @@ public final class AppModel: ObservableObject {
 
     // MARK: Pictures
 
+    /// A staged LAN match has no session, so its connection is made up.
+    private(set) var isStaged = false
+    public var stagedLatency: Double?
+
     /// Puts the model into an exact state for window pictures and tests.
     public func stage(game: Game, opponent: Opponent = .computer, side: Side = .white, tier: AITier = .master, selection: Square? = nil,
                       hint: Hint? = nil, evaluation: (score: Int, depth: Int, mate: Int?) = (0, 0, nil), clocks: (white: Double, black: Double)? = nil,
@@ -864,6 +905,7 @@ public final class AppModel: ObservableObject {
         start(opponent: opponent, side: side, minutes: 0, from: game)
         firstPly = 0
         lanOpponent = other
+        isStaged = opponent == .lan
         self.interruption = interruption
         self.tier = tier
         self.selection = selection

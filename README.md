@@ -7,15 +7,19 @@ A native 3D chess app for Apple Silicon Macs, written in Swift, SwiftUI and Meta
 - **3D board.** Retina rendering with 4x MSAA, soft shadows and reflections. Drag to orbit, pinch or scroll to zoom, and press `1` to `5` for the camera presets.
 - **Five AI levels.** Novice to Apex, with four personalities and a thinking-time control for the top two.
 - **Hints that explain themselves.** An arc on the board shows the move, and a note names the tactic.
+- **Fullscreen board.** Press `F` and the board fills the window. Ten floating panels can be dragged, rolled up, minimized or hidden, each with its own opacity and blur.
 - **LAN matches.** Two Macs on one network, joined by a six-character code or an invite link. There are no accounts and no server.
+- **LAN chat.** Talk to the other player during a match. Messages stay between the two Macs and end with the match.
 - **Replay Studio.** Drag through any saved game, or branch off and play on from any move.
 - **Eighteen classics.** Famous games from 1851 to 2023, each with its story and turning points to jump to. Take over any position, or copy a game to your own.
 - **Sound you can tune.** Three sound profiles computed in code, stereo placement, and a separate volume for moves, alerts, the clock and cues. `⇧⌘M` mutes.
 - **Nothing gets lost.** The running game is saved after every move and continues at the next launch.
 - **Keyboard and VoiceOver.** Arrow keys and Return play on the board, `⌘K` takes a typed move, and VoiceOver reads squares and moves. Reduce Motion is respected.
 
-| Replay Studio | AI opponent |
+| Fullscreen board | LAN chat |
 | --- | --- |
+| ![Fullscreen board with floating panels](docs/screenshots/v120-fullscreen-hud-dark.png) | ![LAN chat](docs/screenshots/v120-lan-chat-light.png) |
+| **Replay Studio** | **AI opponent** |
 | ![Replay Studio](docs/screenshots/window-replay-light.png) | ![AI opponent](docs/screenshots/window-ai-light.png) |
 | **Classics** | **Audio settings** |
 | ![Classics](docs/screenshots/window-replay-classics-v110-dark.png) | ![Audio settings](docs/screenshots/settings-audio-v110-light.png) |
@@ -26,7 +30,7 @@ A native 3D chess app for Apple Silicon Macs, written in Swift, SwiftUI and Meta
 
 Requires macOS 15 or later on Apple Silicon.
 
-1. Open `Gambora.dmg` and drag Gambora to Applications.
+1. Open `Gambora-1.2.0.dmg` and drag Gambora to Applications.
 2. The app is signed ad hoc, not notarized. If macOS blocks the first launch, open System Settings, Privacy & Security, and choose Open Anyway.
 3. macOS asks for local network access the first time you use LAN Match.
 
@@ -40,7 +44,7 @@ swift test
 scripts/build_dmg.sh
 ```
 
-The script writes `dist/Gambora.dmg` and `dist/Gambora.dmg.sha256`.
+The script writes `dist/Gambora-1.2.0.dmg` and its `.sha256` file.
 
 ## How it works
 
@@ -48,11 +52,11 @@ The script writes `dist/Gambora.dmg` and `dist/Gambora.dmg.sha256`.
 | --- | --- |
 | `GamboraCore` | Bitboard rules, Zobrist hashing, FEN and PGN |
 | `GamboraAI` | Search, evaluation, hints and the MLX backend |
-| `GamboraNet` | Bonjour, TLS-PSK sessions, move sync and invite links |
+| `GamboraNet` | Bonjour, TLS-PSK sessions, move sync, chat and invite links |
 | `GamboraReplay` | PGN and JSON archive, classics, timeline and move marks |
 | `GamboraAudio` | Sound synthesis, volumes and playback |
 | `GamboraRenderer` | Meshes, shaders, camera and picking |
-| `GamboraUI` | Windows, menus and settings |
+| `GamboraUI` | Windows, floating panels, menus and settings |
 | `GamboraApp` | Entry point |
 
 ### AI
@@ -72,6 +76,27 @@ Master and Apex search until the thinking time is up. A low clock shortens it, a
 ### Classics
 
 The move records are facts in the public domain. The stories and notes were written for Gambora. The tests replay every move of all 18 games through the rules engine.
+
+### Fullscreen board and panels
+
+| Keys | Action |
+| --- | --- |
+| `F` | Fullscreen board or classic layout |
+| `⌥⌘1` to `⌥⌘9` | Show or hide a panel |
+| `⌥⌘L` | Panel launcher |
+| `⌥⌘0` | Reset the layout |
+| `⇧⌘F` | Flip the board |
+| `⌃⌘F` | macOS full screen |
+
+Drag a panel by its title bar and double-click the bar to roll it up. Panels snap to the window and to each other within 12 points. Hold `⌥` to place one freely.
+
+The renderer draws the blur itself, in the same frame as the board behind it. It also limits how bright or dark the picture behind a panel may get, so text keeps a contrast of at least 4.5 to 1 at any opacity.
+
+### LAN chat
+
+Chat uses the encrypted connection of the match and is never written to disk. A message can have 500 characters, and a player can send five in ten seconds. Up to 20 messages wait while the connection is down, and each one is shown once.
+
+Both Macs list `chat` in the first message of a connection. If one of them runs 1.0.0 or 1.1.0, the match works as before and chat stays off.
 
 ### LAN security
 

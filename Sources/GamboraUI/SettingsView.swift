@@ -3,9 +3,9 @@ import GamboraRenderer
 import SwiftUI
 
 public enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
-    case appearance, pieces, board, camera, audio, highlights
+    case appearance, pieces, board, camera, audio, highlights, hud
     public var id: String { rawValue }
-    var title: String { rawValue.capitalized }
+    var title: String { self == .hud ? "HUD" : rawValue.capitalized }
     var icon: String {
         switch self {
         case .appearance: return "circle.lefthalf.filled"
@@ -14,6 +14,7 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         case .camera: return "video"
         case .audio: return "speaker.wave.2"
         case .highlights: return "sparkles"
+        case .hud: return "rectangle.on.rectangle"
         }
     }
 }
@@ -84,6 +85,7 @@ private struct SettingsContent: View {
         case .camera: camera
         case .audio: AudioSettings(sound: model.sound, settings: settings)
         case .highlights: highlights
+        case .hud: HUDSettingsPage(hud: model.hud)
         }
     }
 

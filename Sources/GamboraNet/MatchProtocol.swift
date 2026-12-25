@@ -17,7 +17,8 @@ public struct MatchSnapshot: Codable, Equatable, Sendable {
 }
 
 public enum LANMessage: Codable, Equatable, Sendable {
-    case hello(version: Int, name: String, snapshot: MatchSnapshot?)
+    /// features came with 1.2. Older apps leave it out and ignore it.
+    case hello(version: Int, name: String, snapshot: MatchSnapshot?, features: [String]? = nil)
     case sync(MatchSnapshot)
     /// key is the position hash after the move, in hex, so both boards are proven equal at every ply.
     case move(ply: Int, uci: String, key: String, revision: Int, clock: Double?)
@@ -30,6 +31,9 @@ public enum LANMessage: Codable, Equatable, Sendable {
     case ping(Double)
     case pong(Double)
     case bye
+    /// Only for a peer whose hello lists the chat feature: an older app drops the connection on a message it does not know.
+    case chat(id: UUID, text: String, sentAt: Double)
+    case chatAck(id: UUID)
 }
 
 /// Length-prefixed JSON frames.
@@ -106,7 +110,7 @@ public struct MatchEngine: Sendable {
 
     /// First message on every new connection, including reconnects.
     public func greeting() -> LANMessage {
-        .hello(version: MatchEngine.version, name: name, snapshot: role == .host || isReady ? snapshot : nil)
+        .hello(version: MatchEngine.version, name: name, snapshot: role == .host || isReady ? snapshot : nil, features: LANFeature.all)
     }
 
     // MARK: Local actions
@@ -168,7 +172,7 @@ public struct MatchEngine: Sendable {
     /// Applies one message and returns what to send back and what happened.
     public mutating func handle(_ message: LANMessage, now: Double = Date().timeIntervalSince1970) -> (replies: [LANMessage], events: [Event]) {
         switch message {
-        case .hello(let version, let peer, let theirs):
+        case .hello(let version, let peer, let theirs, _):
             guard version == MatchEngine.version else { return ([.bye], [.incompatible]) }
             opponentName = String(peer.prefix(40))
             let first = !isReady
@@ -248,6 +252,8 @@ public struct MatchEngine: Sendable {
         case .ping(let stamp): return ([.pong(stamp)], [])
         case .pong(let stamp): return ([], [.latency(max(0, now - stamp) * 1000)])
         case .bye: return ([], [.opponentLeft])
+        // LANChatLog takes these. They never touch the game.
+        case .chat, .chatAck: return ([], [])
         }
     }
 

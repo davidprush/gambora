@@ -9,12 +9,14 @@ public struct GamboraCommands: Commands {
     @ObservedObject var settings: AppSettings
     @ObservedObject var board: BoardController
     @ObservedObject var replay: ReplayModel
+    @ObservedObject var hud: HUDPanelManager
 
     public init(model: AppModel) {
         self.model = model
         settings = model.settings
         board = model.board
         replay = model.replay
+        hud = model.hud
     }
 
     /// The board the camera menu acts on.
@@ -122,13 +124,40 @@ public struct GamboraCommands: Commands {
 
     private var view: some Commands {
         CommandGroup(before: .toolbar) {
-            Toggle("Game Panel", isOn: $settings.values.showsHUD)
-            Toggle("Evaluation Bar", isOn: $settings.values.showsEvaluation)
-            Toggle("Move List", isOn: $settings.values.showsMoves)
+            // Without a modifier the key would be taken from a text field, so it is off while something is typed.
+            Toggle("Fullscreen Board", isOn: Binding(get: { hud.isOn }, set: { _ in model.toggleHUD() })).keyboardShortcut("f", modifiers: []).disabled(!model.canToggleHUD)
+            Menu("HUD Panels") {
+                ForEach(HUDPanelID.allCases) { id in
+                    let toggle = Toggle(id.title, isOn: Binding(get: { hud.isAvailable(id) && hud.mode(id) != .hidden }, set: { _ in hud.toggle(id) }))
+                        .disabled(model.tab != .play || !hud.isAvailable(id) || !hud.isOn && id != .chat)
+                    if let key = id.key { toggle.keyboardShortcut(KeyEquivalent(key), modifiers: [.command, .option]) } else { toggle }
+                }
+                Divider()
+                Button("HUD Launcher") { hud.showLauncher() }.keyboardShortcut("l", modifiers: [.command, .option]).disabled(model.tab != .play || !hud.isOn)
+            }
+            Menu("HUD Layout") {
+                ForEach(HUDPreset.allCases) { preset in
+                    Toggle(preset.title, isOn: Binding(get: { preset == .classic ? !hud.isOn : hud.isOn && hud.layout.preset == preset }, set: { _ in
+                        model.tab = .play
+                        hud.apply(preset)
+                    }))
+                }
+                Divider()
+                Button("Reset Layout") { hud.reset() }.keyboardShortcut("0", modifiers: [.command, .option])
+            }
+            Divider()
+            Toggle("Game Panel", isOn: $settings.values.showsHUD).disabled(hud.isOn)
+            Toggle("Evaluation Bar", isOn: shows(.evaluation, $settings.values.showsEvaluation))
+            Toggle("Move List", isOn: shows(.moves, $settings.values.showsMoves))
             Divider()
             Button(settings.values.audio.isOn ? "Mute Sounds" : "Unmute Sounds") { model.toggleSound() }.keyboardShortcut("m", modifiers: [.command, .shift])
             Divider()
         }
+    }
+
+    /// In HUD mode the switches of the side panel act on the matching floating panel.
+    private func shows(_ id: HUDPanelID, _ docked: Binding<Bool>) -> Binding<Bool> {
+        hud.isOn ? Binding(get: { hud.mode(id) != .hidden }, set: { _ in hud.toggle(id) }) : docked
     }
 
     private func copy(_ text: String) {
@@ -148,6 +177,7 @@ private struct SettingsMenuItems: View {
         item("Camera…", .camera)
         item("Audio…", .audio)
         item("Highlights…", .highlights)
+        item("HUD…", .hud)
     }
 
     private func item(_ title: String, _ section: SettingsSection) -> some View {

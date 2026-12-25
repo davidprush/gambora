@@ -212,7 +212,49 @@ public final class BoardController: ObservableObject {
     func target(at point: CGPoint, in size: CGSize) -> BoardTarget? { onTarget?(pick(point, in: size)) }
 
     /// The square that would react to a click right now. It follows the camera and the position, not only the pointer.
-    var hovered: Square? { pointer.flatMap { target(at: $0.point, in: $0.size)?.square } }
+    var hovered: Square? { pointer.flatMap { isCovered($0.point) ? nil : target(at: $0.point, in: $0.size)?.square } }
+
+    // MARK: Glass
+
+    /// Panels in front of the board. The renderer blurs the board behind them.
+    @Published public private(set) var glass: [GlassPane] = []
+    private var glassBefore: [GlassPane] = []
+    private var glassStart = -1.0
+    static let glassSeconds = 0.16
+
+    /// With animated set, panes grow, shrink and fade in step with the panels.
+    public func setGlass(_ panes: [GlassPane], animated: Bool = false) {
+        guard panes != glass else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if animated, !isStill {
+            glassBefore = glassNow(now).panes
+            glassStart = now
+        } else if glassStart < 0 || now - glassStart >= BoardController.glassSeconds { glassStart = -1 }
+        glass = panes
+        invalidate()
+    }
+
+    func glassNow(_ now: TimeInterval) -> (panes: [GlassPane], moving: Bool) {
+        let time = (now - glassStart) / BoardController.glassSeconds
+        guard glassStart >= 0, time < 1 else { return (glass, false) }
+        let share = max(0, time) * max(0, time) * (3 - 2 * max(0, time))
+        var panes = glassBefore.filter { old in !glass.contains { $0.id == old.id } }.map { old in
+            var gone = old
+            gone.strength = 0
+            return old.mixed(gone, share)
+        }
+        for pane in glass {
+            if let old = glassBefore.first(where: { $0.id == pane.id }) { panes.append(old.mixed(pane, share)) } else {
+                var fresh = pane
+                fresh.strength = 0
+                panes.append(fresh.mixed(pane, share))
+            }
+        }
+        return (panes, true)
+    }
+
+    /// True where a panel lies over the board, so the squares behind it do not react.
+    func isCovered(_ point: CGPoint) -> Bool { glass.contains { $0.rect.contains(point) } }
 
     /// Where a square sounds from, as the camera sees it.
     func pan(of square: Square) -> Double { SoundStage.pan(file: Squares.file(square), rank: Squares.rank(square), yaw: Double(camera.yaw)) }

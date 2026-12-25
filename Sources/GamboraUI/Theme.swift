@@ -48,6 +48,17 @@ public struct Palette: Sendable {
         green: Color(hex: 0x14753F), red: Color(hex: 0xBE2A2A), purple: Color(hex: 0x6B44C4))
 }
 
+extension Palette {
+    /// The palette on glass. Quiet text is a little stronger there, because the board shows through.
+    var onGlass: Palette {
+        Palette(isDark: isDark, window: window, card: card, inset: inset, raised: raised, border: border, text: text, secondary: secondary, muted: secondary,
+                accent: accent, accentSoft: accentSoft, gold: gold, cyan: cyan, green: green, red: red, purple: purple)
+    }
+
+    /// Text that acts as a button.
+    var link: Color { isDark ? Color(hex: 0x8FC0FF) : Color(hex: 0x0F55BB) }
+}
+
 extension Color {
     init(hex: UInt32) {
         self.init(.sRGB, red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255, opacity: 1)

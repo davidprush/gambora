@@ -28,6 +28,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var showsHUD = true
     public var showsEvaluation = true
     public var showsMoves = true
+    /// The floating panels. Added in 1.2, and ignored by older versions.
+    public var hud = HUDSettings()
 
     public var tier = AITier.club
     public var thinkingTime = 1.5
@@ -50,6 +52,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         read(.audio, \.audio)
         read(.legalMoves, \.legalMoves); read(.lastMove, \.lastMove); read(.checkGlow, \.checkGlow); read(.glow, \.glow)
         read(.showsHUD, \.showsHUD); read(.showsEvaluation, \.showsEvaluation); read(.showsMoves, \.showsMoves)
+        read(.hud, \.hud)
         read(.tier, \.tier); read(.thinkingTime, \.thinkingTime); read(.personality, \.personality)
         read(.clockMinutes, \.clockMinutes); read(.playerName, \.playerName)
 

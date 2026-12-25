@@ -22,7 +22,10 @@ struct GamboraMain: App {
         Window("Gambora", id: "main") {
             RootView(model: model)
                 .onOpenURL { model.open($0) }
-                .onAppear { delegate.model = model }
+                .onAppear {
+                    delegate.model = model
+                    TypingKeys.install()
+                }
         }
         .defaultSize(width: 1440, height: 900)
         .commands { GamboraCommands(model: model) }

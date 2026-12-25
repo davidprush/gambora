@@ -58,6 +58,10 @@ public final class LANSession {
 
     public var onChange: (() -> Void)?
     public var onEvent: ((MatchEngine.Event) -> Void)?
+    /// Called for every message from the other player.
+    public var onChat: ((LANChatEntry) -> Void)?
+    /// Chat of the running match. It is gone when the match is.
+    public private(set) var chat = LANChatLog()
 
     /// Seconds a join attempt may take once the network answers, and how long both Macs wait for a lost connection.
     public var joinTimeout = 6.0
@@ -325,6 +329,8 @@ public final class LANSession {
 
     /// Tests switch the real browser off and report its states themselves.
     var usesBrowser = true
+    /// For tests: leaves the features out of the hello, as 1.0 and 1.1 do.
+    var greetsLikeOlderVersions = false
 
     /// Looks again when the player comes back from System Settings.
     public func retryAfterDenial() { if problem == .denied { retryNetwork() } }
@@ -479,7 +485,9 @@ public final class LANSession {
         reconnectDeadline = nil
         lastHeard = Date()
         receive(connection)
-        if let greeting = engine?.greeting() { send(greeting) }
+        if let greeting = engine?.greeting() {
+            if greetsLikeOlderVersions, case .hello(let version, let name, let snapshot, _) = greeting { send(.hello(version: version, name: name, snapshot: snapshot)) } else { send(greeting) }
+        }
         startHeartbeat()
     }
 
@@ -488,6 +496,7 @@ public final class LANSession {
         self.connection = nil
         connection.cancel()
         latency = nil
+        chat.unlinked()
         guard let engine else { return }
         if engine.isReady, !engine.game.isOver {
             if reconnectDeadline == nil {
@@ -502,6 +511,7 @@ public final class LANSession {
             state = .reconnecting
             if engine.role == .guest { scheduleReconnect() }
         } else if engine.isReady {
+            chat = LANChatLog()
             state = .idle
         } else if state == .joining {
             tryNext()
@@ -537,6 +547,17 @@ public final class LANSession {
     }
 
     private func process(_ message: LANMessage) {
+        var waiting: [LANMessage] = []
+        switch message {
+        case .chat, .chatAck:
+            let result = chat.handle(message)
+            result.replies.forEach(send)
+            if let entry = result.added { onChat?(entry) }
+            onChange?()
+            return
+        case .hello(_, _, _, let features): waiting = chat.greeted(features)
+        default: break
+        }
         guard var current = engine else { return }
         let result = current.handle(message)
         engine = current
@@ -557,6 +578,7 @@ public final class LANSession {
             }
             onEvent?(event)
         }
+        waiting.forEach(send)
         onChange?()
     }
 
@@ -599,6 +621,25 @@ public final class LANSession {
     @discardableResult public func flagLocal() -> Bool { act { $0.flagLocal() } }
     public func setClocks(white: Double, black: Double) { if engine?.clocks != nil { engine?.clocks = (white, black) } }
 
+    /// Writes to the other player. While the connection is down the message waits. Returns why it was refused, if it was.
+    @discardableResult
+    public func sendChat(_ text: String) -> LANChatRefusal? {
+        guard engine?.isReady == true, state == .connected || state == .reconnecting else { return .offline }
+        switch chat.write(text) {
+        case .failure(let refusal): return refusal
+        case .success(let messages):
+            messages.forEach(send)
+            onChange?()
+            return nil
+        }
+    }
+
+    /// Empties the chat on this Mac only.
+    public func clearChat() {
+        chat.clear()
+        onChange?()
+    }
+
     /// Ends the session on purpose and tells the other Mac.
     public func leave() {
         if let connection, engine?.isReady == true, let data = try? Framing.encode(.bye) {
@@ -634,6 +675,7 @@ public final class LANSession {
 
     private func stopNetwork() {
         generation += 1
+        chat = LANChatLog()
         heartbeat?.invalidate()
         heartbeat = nil
         listener?.cancel()

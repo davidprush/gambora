@@ -17,7 +17,7 @@ struct BoardView: View {
             ZStack {
                 if let renderer = store.renderer {
                     if still {
-                        StillBoard(renderer: renderer, controller: controller, style: preferences.style(isLight: scheme == .light), size: geometry.size)
+                        StillBoard(renderer: renderer, controller: controller, style: preferences.style(isLight: scheme == .light), glass: controller.glass, size: geometry.size)
                     } else {
                         LiveBoard(renderer: renderer, controller: controller, style: preferences.style(isLight: scheme == .light), preferences: preferences)
                     }
@@ -38,6 +38,7 @@ private struct StillBoard: View {
     let renderer: SceneRenderer
     let controller: BoardController
     let style: RenderStyle
+    let glass: [GlassPane]
     let size: CGSize
 
     var body: some View {
@@ -45,7 +46,7 @@ private struct StillBoard: View {
         ZStack {
             if size.width > 1, size.height > 1,
                let image = try? renderer.image(scene, camera: controller.camera, style: style, blackAtBottom: controller.blackAtBottom,
-                                               width: Int(size.width * 2), height: Int(size.height * 2)) {
+                                               width: Int(size.width * 2), height: Int(size.height * 2), glass: glass) {
                 Image(decorative: image, scale: 2)
             }
             if let arc = controller.arc, let text = controller.arcLabel, let at = controller.place(BoardGeometry.arcTop(arc), in: size) {
@@ -119,6 +120,8 @@ private struct LiveBoard: NSViewRepresentable {
             return (scene, controller.camera, controller.style, controller.blackAtBottom, ticking || turning || flying || controller.camera.isMoving)
         }
 
+        func glass() -> (panes: [GlassPane], moving: Bool) { controller.glassNow(ProcessInfo.processInfo.systemUptime) }
+
         private func placeLabel(_ size: CGSize) {
             guard let arc = controller.arc, let text = controller.arcLabel, let at = controller.place(BoardGeometry.arcTop(arc), in: size) else {
                 badge.isHidden = true
@@ -158,8 +161,14 @@ private struct LiveBoard: NSViewRepresentable {
         func clicked(at point: CGPoint, size: CGSize) { controller.click(at: point, in: size) }
 
         func hovered(at point: CGPoint?, size: CGSize) {
+            let wasFree = controller.pointer.map { !controller.isCovered($0.point) } ?? false
             controller.pointer = point.map { ($0, size) }
-            guard point != nil else { return }
+            guard let point else { return }
+            // A panel sets its own pointer.
+            if controller.isCovered(point) {
+                if wasFree { NSCursor.arrow.set() }
+                return
+            }
             (controller.hovered == nil ? NSCursor.arrow : NSCursor.pointingHand).set()
         }
 

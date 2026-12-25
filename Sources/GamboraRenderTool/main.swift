@@ -4,11 +4,12 @@ import Foundation
 // Developer tool. Usage:
 //   GamboraRenderTool renders <folder>   window and board pictures for review
 //   GamboraRenderTool new <folder>       only the pictures added in version 1.1
+//   GamboraRenderTool hud <folder>       only the pictures added in version 1.2
 //   GamboraRenderTool icon <folder>      app icon at every size, as an iconset
 //   GamboraRenderTool samples <file>     rebuilds Sources/GamboraReplay/SampleGames.swift
 let arguments = CommandLine.arguments
 guard arguments.count == 3 else {
-    print("usage: GamboraRenderTool renders|new|icon|samples <path>")
+    print("usage: GamboraRenderTool renders|new|hud|icon|samples <path>")
     exit(2)
 }
 let target = URL(fileURLWithPath: arguments[2])
@@ -22,6 +23,7 @@ switch arguments[1] {
 case "samples": try SampleMaker.run(target)
 case "icon": try IconMaker.run(target)
 case "new": try MainActor.assumeIsolated { try WindowPictures.runNew(target) }
+case "hud": try MainActor.assumeIsolated { try WindowPictures.runHUD(target) }
 case "renders": try MainActor.assumeIsolated { try WindowPictures.run(target) }
 default:
     print("unknown command")

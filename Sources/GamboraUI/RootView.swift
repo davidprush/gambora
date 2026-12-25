@@ -13,7 +13,7 @@ public struct RootView: View {
     }
 
     public var body: some View {
-        Themed(mode: settings.values.theme) { RootContent(model: model, settings: settings) }
+        Themed(mode: settings.values.theme) { RootContent(model: model, settings: settings, hud: model.hud, chat: model.chat) }
             .frame(minWidth: 1100, idealWidth: 1440, minHeight: 720, idealHeight: 900)
     }
 }
@@ -21,9 +21,36 @@ public struct RootView: View {
 private struct RootContent: View {
     @ObservedObject var model: AppModel
     @ObservedObject var settings: AppSettings
+    @ObservedObject var hud: HUDPanelManager
+    @ObservedObject var chat: LANChatModel
+    /// In HUD mode the tabs come back while the pointer is at the top edge.
+    @State private var showsTabs = false
     @Environment(\.palette) private var palette
 
+    private var isImmersive: Bool { hud.isOn && model.tab == .play }
+
     var body: some View {
+        VStack(spacing: 0) {
+            if !isImmersive { tabs }
+            // The page is the same view in both layouts, so the board in it is never made again.
+            page.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .overlay(alignment: .top) { if isImmersive { edge } }
+        .disabled(model.question != nil)
+        .overlay { if let question = model.question { confirmation(question) } }
+        .sheet(isPresented: $model.showsNewGame) { NewGameSheet(model: model, settings: settings) }
+        .onChange(of: isImmersive) { showsTabs = false }
+    }
+
+    private var edge: some View {
+        VStack(spacing: 0) {
+            if showsTabs { tabs.background(palette.window).transition(.move(edge: .top)) } else { Color.clear.frame(height: 6) }
+        }
+        .contentShape(Rectangle())
+        .onHover { inside in withAnimation(model.board.isStill ? nil : .easeOut(duration: 0.18)) { showsTabs = inside } }
+    }
+
+    private var tabs: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 ForEach(AppTab.allCases) { tab in
@@ -39,6 +66,34 @@ private struct RootContent: View {
                     .accessibilityAddTraits(chosen ? .isSelected : [])
                 }
                 Spacer()
+                if model.opponent == .lan, !hud.isOpen(.chat) || model.tab != .play {
+                    Button {
+                        model.tab = .play
+                        hud.restore(.chat)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "bubble.left.and.bubble.right.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(palette.secondary)
+                            if chat.unread > 0 { Badge(count: chat.unread) }
+                        }
+                        .frame(minWidth: 30, minHeight: 28)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Open LAN Chat")
+                    .accessibilityLabel("LAN Chat")
+                }
+                if model.tab == .play {
+                    Button { model.toggleHUD() } label: {
+                        Image(systemName: hud.isOn ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(palette.secondary)
+                            .frame(width: 30, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(hud.isOn ? "Back to the classic layout (F)" : "Board fills the window (F)")
+                    .accessibilityLabel(hud.isOn ? "Exit Fullscreen" : "Fullscreen Board")
+                }
                 Button { model.toggleSound() } label: {
                     Image(systemName: settings.values.audio.isOn ? "speaker.wave.2.fill" : "speaker.slash.fill")
                         .font(.system(size: 13, weight: .semibold))
@@ -55,11 +110,7 @@ private struct RootContent: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 9)
             Divider().overlay(palette.border)
-            page.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .disabled(model.question != nil)
-        .overlay { if let question = model.question { confirmation(question) } }
-        .sheet(isPresented: $model.showsNewGame) { NewGameSheet(model: model, settings: settings) }
     }
 
     private func confirmation(_ question: Question) -> some View {
@@ -82,7 +133,7 @@ private struct RootContent: View {
 
     @ViewBuilder private var page: some View {
         switch model.tab {
-        case .play: PlayView(model: model, board: model.board, settings: settings)
+        case .play: PlayView(model: model, board: model.board, settings: settings, hud: hud)
         case .lan: LANView(model: model, settings: settings)
         case .replay: ReplayView(replay: model.replay, settings: settings) { model.isTyping = $0 }
         case .ai: AIView(model: model, settings: settings)

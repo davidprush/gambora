@@ -1,13 +1,14 @@
 #!/bin/zsh
-# Builds dist/Gambora.app, signs it ad hoc and packs dist/Gambora.dmg with its checksum.
+# Builds dist/Gambora.app, signs it ad hoc and packs dist/Gambora-<version>.dmg with its checksum.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 DIST="$ROOT/dist"
 APP="$DIST/Gambora.app"
-DMG="$DIST/Gambora.dmg"
-VERSION="1.1.0"
-BUILD="10"
+VERSION="1.2.0"
+BUILD="11"
+NAME="Gambora-$VERSION.dmg"
+DMG="$DIST/$NAME"
 cd "$ROOT"
 
 # Source paths compiled into messages must not name the machine that built them.
@@ -80,5 +81,5 @@ ln -s /Applications "$SCRATCH/volume/Applications"
 hdiutil create -volname Gambora -srcfolder "$SCRATCH/volume" -format UDRO "$SCRATCH/plain.dmg"
 hdiutil convert "$SCRATCH/plain.dmg" -format UDZO -o "$DMG"
 hdiutil verify "$DMG"
-(cd "$DIST" && shasum -a 256 Gambora.dmg | tee Gambora.dmg.sha256)
+(cd "$DIST" && shasum -a 256 "$NAME" | tee "$NAME.sha256")
 shasum -a 256 "$APP/Contents/MacOS/Gambora"
