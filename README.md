@@ -1,8 +1,30 @@
 # Gambora
 
-A native 3D chess app for Apple Silicon Macs, written in Swift, SwiftUI and Metal.
+> **Gambora is a native 3D chess game for Apple Silicon Macs, built with Swift, SwiftUI and Metal, with five AI levels, a Replay Studio, eighteen classic games and encrypted LAN matches between two Macs.**
 
-![Gambora in play](docs/screenshots/window-play-dark.png)
+![Version](https://img.shields.io/github/v/release/davidprush/gambora?label=version)
+![Platform](https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-000000)
+![Swift](https://img.shields.io/badge/Swift-6%20%7C%20SwiftUI-F05138)
+![License](https://img.shields.io/github/license/davidprush/gambora)
+
+![Gambora in play, Dark: the 3D board, evaluation, clocks and move list](docs/screenshots/window-play-dark.png)
+
+## At a Glance
+
+| Field | Value |
+| --- | --- |
+| Current Release | `v1.3.0` (build `12`) |
+| Platform | macOS 15+ (Apple Silicon / `arm64` only) |
+| Stack | Swift 6, SwiftUI, Metal (userland, no Python or sudo) with MLX for the Apex evaluator |
+| CLI Helper | None. `GamboraRenderTool` is a developer render tool, not installed with the app |
+| Local Data | `~/Library/Application Support/Gambora/` (saved games in `Archive/`) |
+| License | MIT (see [LICENSE](LICENSE) and [NOTICE](NOTICE)) |
+
+## Why Gambora
+
+Gambora brings a chess board you can orbit in 3D together with a strong local opponent, a study library and fair LAN play, without accounts, servers or a browser. It exists so two people can play on one local network, or one person can study and play the AI, entirely on their own Macs. It is not an online chess service: there is no internet matchmaking, no rating server and no telemetry.
+
+## Features
 
 - **3D board.** Retina rendering with 4x MSAA, soft shadows and reflections. Drag to orbit, pinch or scroll to zoom, and press `1` to `5` for the camera presets.
 - **Five AI levels.** Novice to Apex, with four personalities and a thinking-time control for the top two.
@@ -17,27 +39,28 @@ A native 3D chess app for Apple Silicon Macs, written in Swift, SwiftUI and Meta
 - **Nothing gets lost.** The running game is saved after every move and continues at the next launch.
 - **Keyboard and VoiceOver.** Arrow keys and Return play on the board, `⌘K` takes a typed move, and VoiceOver reads squares and moves. Reduce Motion is respected.
 
-| Fullscreen board | LAN chat |
+## Screenshots
+
+| Fullscreen board (Dark) | LAN chat (Light) |
 | --- | --- |
 | ![Fullscreen board with floating panels](docs/screenshots/v120-fullscreen-hud-dark.png) | ![LAN chat](docs/screenshots/v120-lan-chat-light.png) |
-| **Match rules** | **Fair play lock** |
+| **Match rules (Light)** | **Fair play lock (Dark)** |
 | ![Match rules on the LAN page](docs/screenshots/v130-lan-host-setup-light.png) | ![A match with locked rules](docs/screenshots/v130-match-hud-locked-dark.png) |
-| **Replay Studio** | **AI opponent** |
-| ![Replay Studio](docs/screenshots/window-replay-light.png) | ![AI opponent](docs/screenshots/window-ai-light.png) |
-| **Classics** | **Audio settings** |
-| ![Classics](docs/screenshots/window-replay-classics-v110-dark.png) | ![Audio settings](docs/screenshots/settings-audio-v110-light.png) |
-| **LAN match** | **Pieces** |
-| ![LAN match](docs/screenshots/window-lan-host-dark.png) | ![Piece settings](docs/screenshots/settings-pieces-dark.png) |
+| **Replay Studio (Light)** | |
+| ![Replay Studio](docs/screenshots/window-replay-light.png) | |
 
-## Install
+## Requirements & Installation
 
 Requires macOS 15 or later on Apple Silicon.
 
-1. Open `Gambora-1.3.0.dmg` and drag Gambora to Applications.
-2. The app is signed ad hoc, not notarized. If macOS blocks the first launch, open System Settings, Privacy & Security, and choose Open Anyway.
-3. macOS asks for local network access the first time you use LAN Match.
+### Download the DMG (Recommended)
 
-## Build
+1. Download `Gambora-1.3.0.dmg` and its checksum from the [latest release](https://github.com/davidprush/gambora/releases/latest).
+2. Verify the checksum, then open the DMG and drag Gambora to Applications.
+3. The app is signed ad hoc, not notarized. If macOS blocks the first launch, open System Settings, Privacy & Security, and choose Open Anyway.
+4. macOS asks for local network access the first time you use LAN Match.
+
+### Build from Source
 
 Requires Xcode 27 with the Metal toolchain.
 
@@ -49,18 +72,49 @@ scripts/build_dmg.sh
 
 The script writes `dist/Gambora-1.3.0.dmg` and its `.sha256` file.
 
-## How it works
+## Quick Start & Usage
 
-| Module | Role |
-| --- | --- |
-| `GamboraCore` | Bitboard rules, Zobrist hashing, FEN and PGN |
-| `GamboraAI` | Search, evaluation, hints and the MLX backend |
-| `GamboraNet` | Bonjour, TLS-PSK sessions, move sync, chat and invite links |
-| `GamboraReplay` | PGN and JSON archive, classics, timeline and move marks |
-| `GamboraAudio` | Sound synthesis, volumes and playback |
-| `GamboraRenderer` | Meshes, shaders, camera and picking |
-| `GamboraUI` | Windows, floating panels, menus and settings |
-| `GamboraApp` | Entry point |
+1. Open Gambora. The **Play** tab starts a game against the built-in AI.
+2. Click a piece, then a highlighted square. Drag to orbit the board.
+3. Press **Hint** to see a suggested move drawn as an arc.
+4. Open **LAN Match** to host a game for another Mac on the same network, or **Replay Studio** to step through a saved game.
+
+Expected result: the status line reads `White to move · Move 1` at the start of a new game, the move list fills as moves are played, and the running game is restored at the next launch.
+
+To force the CPU evaluator instead of MLX when running from source:
+
+```sh
+GAMBORA_EVAL_MODE=cpu swift run GamboraApp
+```
+
+## Architecture & Repository Layout
+
+Gambora is a modular SwiftPM package. Rules, search, networking, replay, audio and rendering are separate targets, and only `GamboraUI` and `GamboraApp` own windows.
+
+```text
+.
+├── README.md              This file
+├── CONTRIBUTING.md        How to propose changes
+├── GROK_CONTEXT.md        Orientation notes for AI coding agents
+├── CHANGELOG.md           Release history
+├── LICENSE, NOTICE        MIT license and third-party attribution
+├── LICENSES/              Full third-party license texts (including MLX components)
+├── Package.swift          Swift package: modules and dependencies
+├── Resources/             App resources
+├── Sources/
+│   ├── GamboraCore/       Bitboard rules, Zobrist hashing, FEN and PGN
+│   ├── GamboraAI/         Search, evaluation, hints and the MLX backend
+│   ├── GamboraNet/        Bonjour, TLS-PSK sessions, move sync, chat and invite links
+│   ├── GamboraReplay/     PGN and JSON archive, classics, timeline and move marks
+│   ├── GamboraAudio/      Sound synthesis, volumes and playback
+│   ├── GamboraRenderer/   Meshes, shaders, camera and picking
+│   ├── GamboraUI/         Windows, floating panels, menus and settings
+│   ├── GamboraApp/        Entry point
+│   └── GamboraRenderTool/ Developer tool that renders review pictures and the icon
+├── Tests/GamboraTests/    Unit tests, including replays of all 18 classics
+├── docs/screenshots/      Screenshots used in this README
+└── scripts/build_dmg.sh   Builds, signs ad hoc and packs the DMG
+```
 
 ### AI
 
@@ -128,6 +182,22 @@ The code is short enough to read aloud, so someone who records the traffic could
 
 To find out whether macOS allows local network access, Gambora briefly announces a `_gambora-probe._tcp` service with a random name. macOS gives no other reliable sign while its permission dialog is open.
 
+## Configuration
+
+- Game options (AI level, personality, pieces, board style, sound and panel layout) are set in the app, in Settings and on the game panels.
+- `GAMBORA_EVAL_MODE=cpu` forces the CPU evaluator for Apex's move ordering.
+- Saved games live in `~/Library/Application Support/Gambora/Archive/`.
+- To remove Gambora, quit it, move the app to the Trash, and delete `~/Library/Application Support/Gambora/` if you also want to remove saved games.
+
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for coding standards, test requirements, and privacy rules. Notes for AI coding agents are in [GROK_CONTEXT.md](GROK_CONTEXT.md).
+
+## Roadmap & Acknowledgments
+
+- **History:** see [CHANGELOG.md](CHANGELOG.md) for 1.0.0 through 1.3.0 (LAN matches, floating HUD panels, locked match rules and clocks with increment).
+- **Acknowledgments:** the PeSTO piece-square tables, and third-party code including the components MLX carries, are listed in [NOTICE](NOTICE). Full license texts are in [LICENSES](LICENSES) and inside the app.
+
 ## License
 
-[MIT](LICENSE). Third-party code, including the code MLX carries, is listed in [NOTICE](NOTICE). The full license texts are in [LICENSES](LICENSES) and inside the app.
+Licensed under the [MIT License](LICENSE).
