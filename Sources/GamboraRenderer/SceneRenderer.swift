@@ -477,6 +477,24 @@ public final class SceneRenderer: @unchecked Sendable {
         return (last.gpuEndTime - first.gpuEndTime) / Double(frames - 30)
     }
 
+    private var benchTexture: MTLTexture?
+    public func benchmarkFrame(_ scene: BoardScene, camera: OrbitCamera, style: RenderStyle = RenderStyle(), blackAtBottom: Bool = false,
+                               width: Int, height: Int, glass: [GlassPane] = []) throws -> (gpuMs: Double, wallMs: Double) {
+        if benchTexture?.width != width || benchTexture?.height != height {
+            benchTexture = try SceneRenderer.texture(device, SceneRenderer.colorFormat, width, height, usage: [.renderTarget, .shaderRead], storage: .private)
+        }
+        guard let output = benchTexture, let buffer = queue.makeCommandBuffer() else { throw Failure.noQueue }
+        let t0 = CFAbsoluteTimeGetCurrent()
+        try encode(scene, camera: camera, style: style, blackAtBottom: blackAtBottom, into: output, buffer: buffer, bare: false, glass: glass)
+        buffer.commit()
+        buffer.waitUntilCompleted()
+        let wallMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        if let error = buffer.error { throw error }
+        let gpuMs = (buffer.gpuEndTime - buffer.gpuStartTime) * 1000.0
+        lastGPUTime = buffer.gpuEndTime - buffer.gpuStartTime
+        return (gpuMs, wallMs)
+    }
+
     // MARK: Images
 
     /// Draws one still picture. With bare set, only the pieces appear, on a transparent ground.

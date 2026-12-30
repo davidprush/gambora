@@ -5,15 +5,15 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 DIST="$ROOT/dist"
 APP="$DIST/Gambora.app"
-VERSION="1.3.0"
-BUILD="12"
+VERSION="1.4.0"
+BUILD="15"
 NAME="Gambora-$VERSION.dmg"
 DMG="$DIST/$NAME"
 cd "$ROOT"
 
 # Source paths compiled into messages must not name the machine that built them.
 FLAGS=(-Xcc "-ffile-prefix-map=$ROOT=." -Xcxx "-ffile-prefix-map=$ROOT=.")
-swift build -c release -j 4 --product GamboraApp "${FLAGS[@]}"
+swift build -c release -j 2 --product GamboraApp "${FLAGS[@]}"
 BIN="$(swift build -c release --show-bin-path "${FLAGS[@]}")"
 
 rm -rf "$APP" "$DMG" "$DMG.sha256"

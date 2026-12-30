@@ -4,14 +4,14 @@ Public-safe orientation notes for AI coding agents and future maintainers. Start
 
 ## What this is
 
-Gambora is a native 3D chess game for macOS 15+ on Apple Silicon. Current public release: `v1.3.0` (build `12`). Repository: https://github.com/davidprush/gambora
+Gambora is a native 3D chess game for macOS 15+ on Apple Silicon. Current public release: `v1.4.0` (build `15`). Repository: https://github.com/davidprush/gambora
 
 ## Entrypoints
 
 | Entrypoint | Path | Notes |
 | --- | --- | --- |
 | App | `Sources/GamboraApp/main.swift` | SwiftUI app, product `GamboraApp` |
-| Render tool | `Sources/GamboraRenderTool/main.swift` | Developer tool: `renders`, `new`, `hud`, `rules`, `icon`, `samples` |
+| Render tool | `Sources/GamboraRenderTool/main.swift` | Developer tool: `renders`, `new`, `hud`, `rules`, `v140`, `v140gold`, `icon`, `samples` |
 | DMG | `scripts/build_dmg.sh` | Builds release, signs ad hoc, writes `dist/Gambora-<version>.dmg` |
 
 ## Module map
@@ -19,12 +19,12 @@ Gambora is a native 3D chess game for macOS 15+ on Apple Silicon. Current public
 | Module | Role |
 | --- | --- |
 | `GamboraCore` | Bitboard rules, Zobrist hashing, FEN and PGN |
-| `GamboraAI` | Search, evaluation, hints and the MLX backend |
+| `GamboraAI` | Search, evaluation, hints, coach and the MLX backend |
 | `GamboraNet` | Bonjour, TLS-PSK sessions, move sync, chat and invite links |
-| `GamboraReplay` | PGN and JSON archive, classics, timeline and move marks |
+| `GamboraReplay` | PGN and JSON archive, classics, timeline, profiles and puzzles |
 | `GamboraAudio` | Sound synthesis, volumes and playback |
 | `GamboraRenderer` | Meshes, shaders, camera and picking |
-| `GamboraUI` | Windows, floating panels, menus and settings |
+| `GamboraUI` | Windows, Learn, floating panels, menus and settings |
 | `GamboraApp` | Entry point |
 
 ## Build and test
@@ -44,6 +44,8 @@ GAMBORA_EVAL_MODE=cpu swift run GamboraApp   # force the CPU evaluator
 - LAN chat is never written to disk.
 - The running game is saved after every move.
 - There is no neural network. Evaluation uses the PeSTO tables; MLX only accelerates Apex move ordering.
+- Learning aids (coach, Learn tab and alternate analysis) stay off or follow the locked rules during an active LAN match.
+- Blue is the default accent; Gold is optional.
 
 ## Theme
 

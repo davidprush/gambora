@@ -4,6 +4,7 @@ import GamboraReplay
 import SwiftUI
 
 struct ReplayView: View {
+    @ObservedObject var model: AppModel
     @ObservedObject var replay: ReplayModel
     @ObservedObject var settings: AppSettings
     /// Told when the search field takes or gives up the keyboard.
@@ -32,7 +33,22 @@ struct ReplayView: View {
                         ClassicStory(replay: replay, showsMoves: $showsMoves).frame(height: min(430, (geometry.size.height - 14) * 0.575))
                     } else {
                         archive
-                        moves.frame(height: 236)
+                        if let current = replay.current, let analysis = current.analysis, let game = try? current.game(), model.assistancePolicy.allowsAlternateAnalysis {
+                            ReviewGraphView(
+                                game: game,
+                                analysis: analysis,
+                                currentPly: replay.timeline.ply,
+                                title: current.title,
+                                onJump: { replay.jump(to: $0) },
+                                onRetry: { ply in
+                                    replay.jump(to: ply)
+                                    model.profiles.unlock(.secondLook, for: model.activeProfile.id)
+                                    replay.branch()
+                                },
+                                onSavePuzzle: { tp in model.saveTurningPointAsPuzzle(tp, from: game, title: current.title) }
+                            )
+                        }
+                        moves.frame(height: 210)
                     }
                 }
             }

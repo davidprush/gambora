@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.4.0 (2026-12-29)
+
+Learn & Play Together. Settings and saved games from 1.0.0 through 1.3.0 keep working. Blue is the default accent.
+
+- Coach mode, backed by the engine: Off, Quiet (labels a move after it is played) or Guided (pauses before a serious blunder and suggests a safer idea)
+- A three-step hint ladder: a question, the piece to look at, then the move and why it works
+- Learn tab with 24 built-in puzzles (6 starter puzzles and one from each of the 18 classics), an optional Daily 3, and personal puzzles from finished games
+- Pass & Play for two people on one Mac, with optional auto-rotate so the board faces the player to move
+- Odds games: one side can start without the f-pawn, the queenside knight or the queenside rook
+- Up to four local family profiles, with achievements
+- Post-game review in Replay Studio: an evaluation graph you can click, mark counts and turning points
+- Explorer piece set and Foreststone board
+- Accent colour: Blue by default, Gold optional in Settings, Appearance
+- During an active LAN match the Learn tab stays closed, and coach help follows the match rules
+
 ## 1.3.0 (2026-12-25)
 
 Settings, saved games and LAN matches of 1.0.0, 1.1.0 and 1.2.0 keep working. Local games and games against the computer are unchanged.

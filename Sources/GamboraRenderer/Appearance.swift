@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 public enum PieceSet: String, CaseIterable, Codable, Sendable, Identifiable {
-    case staunton, brass, crystal, wood
+    case staunton, brass, crystal, wood, explorer
     public var id: String { rawValue }
 
     public var title: String {
@@ -11,6 +11,7 @@ public enum PieceSet: String, CaseIterable, Codable, Sendable, Identifiable {
         case .brass: return "Architectural Brass"
         case .crystal: return "Crystal"
         case .wood: return "Classic Wood"
+        case .explorer: return "Explorer"
         }
     }
 
@@ -20,6 +21,7 @@ public enum PieceSet: String, CaseIterable, Codable, Sendable, Identifiable {
         case .brass: return "Brass fittings on both sides"
         case .crystal: return "Clear and smoked crystal"
         case .wood: return "Boxwood and rosewood"
+        case .explorer: return "Amber and jade enamel with gold trim"
         }
     }
 
@@ -30,12 +32,13 @@ public enum PieceSet: String, CaseIterable, Codable, Sendable, Identifiable {
         case .brass: return white ? (0, 2) : (2, 1)
         case .crystal: return white ? (3, 3) : (4, 4)
         case .wood: return white ? (5, 5) : (6, 6)
+        case .explorer: return white ? (9, 8) : (10, 2)
         }
     }
 }
 
 public enum BoardStyle: String, CaseIterable, Codable, Sendable, Identifiable {
-    case walnut, slate, maple
+    case walnut, slate, maple, foreststone
     public var id: String { rawValue }
 
     public var title: String {
@@ -43,6 +46,7 @@ public enum BoardStyle: String, CaseIterable, Codable, Sendable, Identifiable {
         case .walnut: return "Walnut"
         case .slate: return "Slate"
         case .maple: return "Maple"
+        case .foreststone: return "Foreststone"
         }
     }
 
@@ -51,6 +55,7 @@ public enum BoardStyle: String, CaseIterable, Codable, Sendable, Identifiable {
         case .walnut: return "Walnut and slate"
         case .slate: return "Midnight obsidian and grey stone"
         case .maple: return "Maple and walnut"
+        case .foreststone: return "Cream stone and deep forest green"
         }
     }
 
@@ -75,6 +80,10 @@ public struct RenderStyle: Equatable, Sendable {
     /// 0...1 strength of the highlight glow.
     public var glow: Float = 1
     public var isLight = false
+    /// Subtle capture glint and check pulse (off under Reduce Motion).
+    public var moveEffects = true
+    /// Optional phase-based lighting shift (off by default).
+    public var phaseLighting = false
     public init() {}
 
     var backdropInner: Vec4 { isLight ? Vec4(0.80, 0.84, 0.90, 1) : Vec4(0.018, 0.034, 0.075, 0) }

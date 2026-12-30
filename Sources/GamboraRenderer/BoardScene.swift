@@ -25,6 +25,8 @@ public struct BoardMark: OptionSet, Sendable, Hashable {
     public static let pointer = BoardMark(rawValue: 64)
     /// Keyboard cursor.
     public static let cursor = BoardMark(rawValue: 128)
+    public static let coachSuggested = BoardMark(rawValue: 512)
+    public static let coachRisky = BoardMark(rawValue: 1024)
 }
 
 public struct HintArc: Equatable, Sendable {

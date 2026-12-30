@@ -1,37 +1,43 @@
 # Gambora
 
-> **Gambora is a native 3D chess game for Apple Silicon Macs, built with Swift, SwiftUI and Metal, with five AI levels, a Replay Studio, eighteen classic games and encrypted LAN matches between two Macs.**
+> **Gambora is a native 3D chess game for Apple Silicon Macs, built with Swift, SwiftUI and Metal, with five AI levels, Learn & Play tools, a Replay Studio, eighteen classic games and encrypted LAN matches between two Macs.**
 
 ![Version](https://img.shields.io/github/v/release/davidprush/gambora?label=version)
 ![Platform](https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-000000)
 ![Swift](https://img.shields.io/badge/Swift-6%20%7C%20SwiftUI-F05138)
 ![License](https://img.shields.io/github/license/davidprush/gambora)
 
-![Gambora in play, Dark: the 3D board, evaluation, clocks and move list](docs/screenshots/window-play-dark.png)
+![Gambora 1.4.0 in play, Dark: the 3D board, evaluation, clocks and move list](docs/screenshots/gambora-1.4.0-play-dark.png)
 
 ## At a Glance
 
 | Field | Value |
 | --- | --- |
-| Current Release | `v1.3.0` (build `12`) |
+| Current Release | `v1.4.0` (build `15`) |
 | Platform | macOS 15+ (Apple Silicon / `arm64` only) |
 | Stack | Swift 6, SwiftUI, Metal (userland, no Python or sudo) with MLX for the Apex evaluator |
 | CLI Helper | None. `GamboraRenderTool` is a developer render tool, not installed with the app |
-| Local Data | `~/Library/Application Support/Gambora/` (saved games in `Archive/`) |
+| Local Data | `~/Library/Application Support/Gambora/` (saved games in `Archive/`, plus local profiles and personal puzzles) |
 | License | MIT (see [LICENSE](LICENSE) and [NOTICE](NOTICE)) |
 
 ## Why Gambora
 
-Gambora brings a chess board you can orbit in 3D together with a strong local opponent, a study library and fair LAN play, without accounts, servers or a browser. It exists so two people can play on one local network, or one person can study and play the AI, entirely on their own Macs. It is not an online chess service: there is no internet matchmaking, no rating server and no telemetry.
+Gambora brings a chess board you can orbit in 3D together with a strong local opponent, learning tools, a study library and fair LAN play, without accounts, servers or a browser. It exists so two people can play on one local network, two people can share one Mac, or one person can study and play the AI, entirely on their own Macs. It is not an online chess service: there is no internet matchmaking, no rating server and no telemetry.
 
 ## Features
 
 - **3D board.** Retina rendering with 4x MSAA, soft shadows and reflections. Drag to orbit, pinch or scroll to zoom, and press `1` to `5` for the camera presets.
 - **Five AI levels.** Novice to Apex, with four personalities and a thinking-time control for the top two.
-- **Hints that explain themselves.** An arc on the board shows the move, and a note names the tactic.
+- **Coach mode.** Off, Quiet or Guided. The coach uses the engine's own analysis: Quiet labels a move after it is played, and Guided pauses before a serious blunder and suggests a safer idea.
+- **Hint ladder.** A three-step hint from the engine: a question, then the piece to look at, then the move and why it works.
+- **Learn.** 24 built-in puzzles (6 starter puzzles and one from each of the 18 classics), an optional Daily 3, and personal puzzles saved from finished games.
+- **Pass & Play.** Two people share one Mac. The board can turn to face the player to move, and odds games can start one side without a pawn, a knight or a rook.
+- **Family profiles.** Up to four local profiles, with achievements and progress that stay on the Mac.
+- **Post-game review.** Replay Studio draws an evaluation graph you can click to jump to a move, with mark counts and turning points.
+- **New look.** The Explorer piece set and the Foreststone board, beside the earlier sets. Blue is the default accent; Gold is optional in Settings, Appearance.
 - **Fullscreen board.** Press `F` and the board fills the window. Ten floating panels can be dragged, rolled up, minimized or hidden, each with its own opacity and blur.
 - **LAN matches.** Two Macs on one network, joined by a six-character code or an invite link. There are no accounts and no server.
-- **Fair play.** The host sets the clock, hints, evaluation and takebacks before a LAN match opens. Then the rules are locked for both players until the game is over.
+- **Fair play.** The host sets the clock, hints, evaluation and takebacks before a LAN match opens. Then the rules are locked for both players until the game is over. Learning aids stay off during an active LAN match: the Learn tab is closed, and coach help follows the match rules.
 - **LAN chat.** Talk to the other player during a match. Messages stay between the two Macs and end with the match.
 - **Replay Studio.** Drag through any saved game, or branch off and play on from any move.
 - **Eighteen classics.** Famous games from 1851 to 2023, each with its story and turning points to jump to. Take over any position, or copy a game to your own.
@@ -41,13 +47,13 @@ Gambora brings a chess board you can orbit in 3D together with a strong local op
 
 ## Screenshots
 
-| Fullscreen board (Dark) | LAN chat (Light) |
+| Play (Light) | Hint (Light) |
 | --- | --- |
-| ![Fullscreen board with floating panels](docs/screenshots/v120-fullscreen-hud-dark.png) | ![LAN chat](docs/screenshots/v120-lan-chat-light.png) |
-| **Match rules (Light)** | **Fair play lock (Dark)** |
-| ![Match rules on the LAN page](docs/screenshots/v130-lan-host-setup-light.png) | ![A match with locked rules](docs/screenshots/v130-match-hud-locked-dark.png) |
-| **Replay Studio (Light)** | |
-| ![Replay Studio](docs/screenshots/window-replay-light.png) | |
+| ![Play, Light](docs/screenshots/gambora-1.4.0-play-light.png) | ![A hint drawn on the board, Light](docs/screenshots/gambora-1.4.0-hint-light.png) |
+| **Learn puzzles (Dark)** | **AI opponent (Dark)** |
+| ![Learn tab with guided puzzles, Dark](docs/screenshots/gambora-1.4.0-learn-dark.png) | ![AI opponent, Dark](docs/screenshots/gambora-1.4.0-ai-dark.png) |
+| **Settings, Appearance (Light)** | |
+| ![Settings Appearance with the Blue accent, Light](docs/screenshots/gambora-1.4.0-settings-appearance-light.png) | |
 
 ## Requirements & Installation
 
@@ -55,7 +61,7 @@ Requires macOS 15 or later on Apple Silicon.
 
 ### Download the DMG (Recommended)
 
-1. Download `Gambora-1.3.0.dmg` and its checksum from the [latest release](https://github.com/davidprush/gambora/releases/latest).
+1. Download `Gambora-1.4.0.dmg` and its checksum from the [latest release](https://github.com/davidprush/gambora/releases/latest).
 2. Verify the checksum, then open the DMG and drag Gambora to Applications.
 3. The app is signed ad hoc, not notarized. If macOS blocks the first launch, open System Settings, Privacy & Security, and choose Open Anyway.
 4. macOS asks for local network access the first time you use LAN Match.
@@ -70,13 +76,13 @@ swift test
 scripts/build_dmg.sh
 ```
 
-The script writes `dist/Gambora-1.3.0.dmg` and its `.sha256` file.
+The script writes `dist/Gambora-1.4.0.dmg` and its `.sha256` file.
 
 ## Quick Start & Usage
 
 1. Open Gambora. The **Play** tab starts a game against the built-in AI.
 2. Click a piece, then a highlighted square. Drag to orbit the board.
-3. Press **Hint** to see a suggested move drawn as an arc.
+3. Press **Hint** to see a suggested move drawn as an arc, or open **Learn** for guided puzzles.
 4. Open **LAN Match** to host a game for another Mac on the same network, or **Replay Studio** to step through a saved game.
 
 Expected result: the status line reads `White to move · Move 1` at the start of a new game, the move list fills as moves are played, and the running game is restored at the next launch.
@@ -102,16 +108,16 @@ Gambora is a modular SwiftPM package. Rules, search, networking, replay, audio a
 ├── Package.swift          Swift package: modules and dependencies
 ├── Resources/             App resources
 ├── Sources/
-│   ├── GamboraCore/       Bitboard rules, Zobrist hashing, FEN and PGN
-│   ├── GamboraAI/         Search, evaluation, hints and the MLX backend
+│   ├── GamboraCore/       Bitboard rules, Zobrist hashing, FEN, PGN and odds
+│   ├── GamboraAI/         Search, evaluation, hints, coach and the MLX backend
 │   ├── GamboraNet/        Bonjour, TLS-PSK sessions, move sync, chat and invite links
-│   ├── GamboraReplay/     PGN and JSON archive, classics, timeline and move marks
+│   ├── GamboraReplay/     PGN and JSON archive, classics, timeline, profiles and puzzles
 │   ├── GamboraAudio/      Sound synthesis, volumes and playback
 │   ├── GamboraRenderer/   Meshes, shaders, camera and picking
-│   ├── GamboraUI/         Windows, floating panels, menus and settings
+│   ├── GamboraUI/         Windows, Learn, floating panels, menus and settings
 │   ├── GamboraApp/        Entry point
 │   └── GamboraRenderTool/ Developer tool that renders review pictures and the icon
-├── Tests/GamboraTests/    Unit tests, including replays of all 18 classics
+├── Tests/GamboraTests/    Unit tests (247: 246 pass, 1 opt-in skip), including replays of all 18 classics
 ├── docs/screenshots/      Screenshots used in this README
 └── scripts/build_dmg.sh   Builds, signs ad hoc and packs the DMG
 ```
@@ -129,6 +135,18 @@ Gambora is a modular SwiftPM package. Rules, search, networking, replay, audio a
 Every level judges positions with the published PeSTO tables of piece and square values. There is no neural network. Apex also scores its first moves with these tables, on the GPU through MLX or in plain Swift, and the app shows which one is in use. Set `GAMBORA_EVAL_MODE=cpu` to force the CPU path.
 
 Master and Apex search until the thinking time is up. A low clock shortens it, and a single legal move is played at once. The ratings shown in the app are design targets, not measured results.
+
+### Learn & Play
+
+Coach mode reads the position with the same engine used for hints. Quiet mode labels a move after it is played. Guided mode can hold a serious blunder and offer another move.
+
+The hint ladder has three steps: a question about the position, a nudge toward the piece to consider, and the move with the reason.
+
+The Learn tab holds 24 built-in puzzles, an optional Daily 3, and personal puzzles taken from a finished game. Family Progress keeps up to four local profiles and their achievements.
+
+Pass & Play is for two people on one Mac. Auto-rotate turns the board toward the player to move. Odds can remove the f-pawn, the queenside knight or the queenside rook from one side.
+
+During an active LAN match the Learn tab stays closed, and coach explanations follow the hints rule of that match.
 
 ### Classics
 
@@ -184,9 +202,10 @@ To find out whether macOS allows local network access, Gambora briefly announces
 
 ## Configuration
 
-- Game options (AI level, personality, pieces, board style, sound and panel layout) are set in the app, in Settings and on the game panels.
+- Game options (AI level, personality, pieces, board style, accent, sound and panel layout) are set in the app, in Settings and on the game panels.
+- Blue is the default accent. Gold is an optional accent in Settings, Appearance.
 - `GAMBORA_EVAL_MODE=cpu` forces the CPU evaluator for Apex's move ordering.
-- Saved games live in `~/Library/Application Support/Gambora/Archive/`.
+- Saved games live in `~/Library/Application Support/Gambora/Archive/`. Local profiles and personal puzzles are stored beside them.
 - To remove Gambora, quit it, move the app to the Trash, and delete `~/Library/Application Support/Gambora/` if you also want to remove saved games.
 
 ## Contributing
@@ -195,7 +214,7 @@ Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for
 
 ## Roadmap & Acknowledgments
 
-- **History:** see [CHANGELOG.md](CHANGELOG.md) for 1.0.0 through 1.3.0 (LAN matches, floating HUD panels, locked match rules and clocks with increment).
+- **History:** see [CHANGELOG.md](CHANGELOG.md) for 1.0.0 through 1.4.0 (LAN matches, floating HUD panels, locked match rules, and Learn & Play).
 - **Acknowledgments:** the PeSTO piece-square tables, and third-party code including the components MLX carries, are listed in [NOTICE](NOTICE). Full license texts are in [LICENSES](LICENSES) and inside the app.
 
 ## License

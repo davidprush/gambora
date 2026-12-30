@@ -110,7 +110,7 @@ final class HUDSettingsTests: XCTestCase {
         values.clockMinutes = 30
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(values)) as? [String: Any])
         let known = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(old.utf8)) as? [String: Any])
-        XCTAssertEqual(Set(json.keys), Set(known.keys).union(["hud"]), "Only one entry is new, and nothing was renamed")
+        XCTAssertEqual(Set(json.keys), Set(known.keys).union(["hud", "accent", "coachAnnotations", "moveEffects", "phaseLighting", "coachMode", "sparring", "passPlayAutoRotate", "hasSeenIntro"]), "Only the later additive entries are new, and nothing was renamed")
         let panels = try XCTUnwrap((json["hud"] as? [String: Any])?["panels"] as? [String: [String: Any]])
         XCTAssertEqual(Set(panels.keys), Set(HUDPanelID.allCases.map(\.rawValue)))
         XCTAssertEqual(panels["chat"]?["opacity"] as? Double, 0.72)

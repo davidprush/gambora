@@ -126,7 +126,9 @@ struct GameSection: View {
     }
 
     @ViewBuilder private var callout: some View {
-        if let hint = model.hint {
+        if model.heldMove != nil || (model.lastCoachVerdict != nil && model.activeCoachMode != .off) || model.activeHintLadder != nil {
+            CoachView(model: model)
+        } else if let hint = model.hint {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
                     Text(hint.headline).font(.system(size: 14, weight: .bold)).foregroundStyle(palette.gold).lineLimit(1).minimumScaleFactor(0.8)

@@ -1,8 +1,30 @@
 import GamboraAI
 import GamboraCore
+import GamboraReplay
 import SwiftUI
 
 struct AIView: View {
+    enum SparringControl: Equatable {
+        case modeSwitch, level, pace, fallbackNotice, adaptiveSuggestion
+    }
+
+    static func sparringControls(config: SparringConfig, profile: PlayerProfile,
+                                 available: Bool = SparringFeature.isAvailable) -> [SparringControl] {
+        guard available else { return [] }
+        var controls: [SparringControl] = [.modeSwitch]
+        if SparringFeature.isEnabled(config, available: available) {
+            controls += [.level, .pace, .fallbackNotice]
+            if profile.suggestionForSparring(featureAvailable: available) != nil {
+                controls.append(.adaptiveSuggestion)
+            }
+        }
+        return controls
+    }
+
+    var visibleSparringControls: [SparringControl] {
+        Self.sparringControls(config: settings.values.sparring, profile: model.activeProfile)
+    }
+
     @ObservedObject var model: AppModel
     @ObservedObject var settings: AppSettings
     @Environment(\.palette) private var palette
@@ -21,8 +43,39 @@ struct AIView: View {
     private var difficulty: some View {
         Card {
             VStack(alignment: .leading, spacing: 12) {
-                Eyebrow("AI difficulty")
-                Text("Choose your opponent").font(.system(size: 20, weight: .bold))
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Eyebrow("AI difficulty")
+                        Text("Choose your opponent").font(.system(size: 20, weight: .bold))
+                    }
+                    Spacer()
+                    if visibleSparringControls.contains(.modeSwitch) {
+                        Choices(values: [(false, "Classic"), (true, "Sparring")], selection: $settings.values.sparring.isEnabled, label: "Opponent mode")
+                    }
+                }
+                if visibleSparringControls.contains(.level) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(settings.values.sparring.label).font(.system(size: 13, weight: .semibold))
+                            Spacer()
+                            Pill(text: model.sparringOpponent.status.shortLabel, color: palette.cyan)
+                        }
+                        Choices(values: SparringConfig.levels.map { ($0, "\($0)") }, selection: $settings.values.sparring.level, label: "Sparring level")
+                        Toggle("Natural thinking pace (0.5–1.5 s)", isOn: $settings.values.sparring.naturalPace).toggleStyle(SwitchStyle())
+                        Text(model.sparringOpponent.status.detail).font(.system(size: 11)).foregroundStyle(palette.muted)
+                        if let suggestion = model.activeProfile.adaptiveSuggestion {
+                            HStack {
+                                Text(suggestion.reason).font(.system(size: 11)).foregroundStyle(palette.secondary)
+                                Spacer()
+                                Button("Try ≈\(suggestion.suggestedLevel)") { model.acceptAdaptiveSuggestion() }.buttonStyle(.app(.primary))
+                            }
+                            .padding(8)
+                            .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
+                    .padding(10)
+                    .background(palette.inset, in: RoundedRectangle(cornerRadius: 10))
+                }
                 VStack(spacing: 9) { ForEach(AITier.allCases) { row($0) } }
                 Text("Ratings are design targets, not measured results.").font(.system(size: 12)).foregroundStyle(palette.muted)
                 Spacer(minLength: 4)

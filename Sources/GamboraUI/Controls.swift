@@ -33,11 +33,12 @@ struct Pill: View {
 
     var body: some View {
         let tone = color ?? palette.accent
+        let filledForeground = color == nil ? palette.onAccent : Color.white
         Text(text)
             .font(.system(size: 11, weight: .semibold))
             .lineLimit(1)
             .fixedSize()
-            .foregroundStyle(filled ? Color.white : tone)
+            .foregroundStyle(filled ? filledForeground : tone)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background(filled ? tone : tone.opacity(0.14), in: Capsule())
@@ -113,7 +114,7 @@ struct AppButton: ButtonStyle {
         configuration.label
             .font(.system(size: 13, weight: .semibold))
             .lineLimit(1)
-            .foregroundStyle(kind == .primary ? Color.white : kind == .danger ? palette.red : palette.text)
+            .foregroundStyle(kind == .primary ? palette.onAccent : kind == .danger ? palette.red : palette.text)
             .padding(.horizontal, wide ? 6 : 14)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: 34)
             .background(kind == .primary ? palette.accent : palette.raised, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -145,7 +146,7 @@ struct Choices<Value: Hashable>: View {
                         .font(.system(size: 12, weight: .semibold))
                         .lineLimit(1)
                         .fixedSize()
-                        .foregroundStyle(chosen ? Color.white : palette.secondary)
+                        .foregroundStyle(chosen ? palette.onAccent : palette.secondary)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 5)
                         .background(chosen ? palette.accent : palette.raised, in: Capsule())

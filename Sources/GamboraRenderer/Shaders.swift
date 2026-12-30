@@ -211,6 +211,18 @@ static Surface material(Volume volume, int id, float3 local, float side) {
     case 8:                                     // warm gold on ivory
         s.albedo = float3(0.83, 0.52, 0.17); s.roughness = 0.30; s.metal = 1.0;
         break;
+    case 9: {                                   // explorer light amber enamel
+        float n = fbm(volume, local * 2.2 + side * 4.0, 3);
+        s.albedo = mix(float3(0.88, 0.70, 0.36), float3(0.70, 0.49, 0.19), n);
+        s.roughness = 0.22;
+        break;
+    }
+    case 10: {                                  // explorer deep jade enamel
+        float n = fbm(volume, local * 2.4 + side * 5.0, 3);
+        s.albedo = mix(float3(0.09, 0.31, 0.25), float3(0.032, 0.145, 0.115), n);
+        s.roughness = 0.20;
+        break;
+    }
     default:                                    // glowing marker
         s.albedo = float3(1.0); s.roughness = 0.5;
         break;
@@ -385,7 +397,8 @@ fragment float4 boardFragment(BoardOut in [[stage_in]], constant Frame &frame [[
     float w = playing ? 0.0 : wood(volume, grain * float3(1.7, 1.7, 0.55), 2.1);
     if (style == 0) { frameLight = float3(0.36, 0.185, 0.095); frameDark = float3(0.155, 0.070, 0.036); }
     else if (style == 1) { frameLight = float3(0.060, 0.064, 0.078); frameDark = float3(0.030, 0.032, 0.040); }
-    else { frameLight = float3(0.27, 0.130, 0.062); frameDark = float3(0.105, 0.046, 0.024); }
+    else if (style == 2) { frameLight = float3(0.27, 0.130, 0.062); frameDark = float3(0.105, 0.046, 0.024); }
+    else { frameLight = float3(0.075, 0.175, 0.145); frameDark = float3(0.030, 0.085, 0.070); }
     s.albedo = mix(frameLight, frameDark, w);
     s.roughness = style == 1 ? 0.24 : 0.33 + w * 0.12;
 
@@ -409,10 +422,15 @@ fragment float4 boardFragment(BoardOut in [[stage_in]], constant Frame &frame [[
                 float slate = fbm(volume, q * float3(2.4, 2.0, 7.0), 4);
                 squareDark = mix(float3(0.070, 0.090, 0.128), float3(0.145, 0.172, 0.222), slate);
                 s.roughness = light ? 0.29 : 0.34;
-            } else {
+            } else if (style == 2) {
                 squareLight = mix(float3(0.80, 0.635, 0.43), float3(0.655, 0.475, 0.28), g);
                 squareDark = mix(float3(0.285, 0.138, 0.066), float3(0.125, 0.055, 0.028), wood(volume, float3(q.z, q.y, q.x * 0.5), 2.2));
                 s.roughness = 0.29;
+            } else {
+                float stone = fbm(volume, q * 1.8, 4);
+                squareLight = mix(float3(0.80, 0.75, 0.58), float3(0.70, 0.64, 0.48), stone);
+                squareDark = mix(float3(0.085, 0.245, 0.195), float3(0.045, 0.155, 0.125), stone);
+                s.roughness = 0.25;
             }
         }
         // Neighbouring squares blend within one pixel, and the joint between them is a fine dark line that fades with distance.
@@ -472,6 +490,18 @@ fragment float4 boardFragment(BoardOut in [[stage_in]], constant Frame &frame [[
             if (flags & 64u) {              // pointer
                 float line = smoothstep(0.045, 0.030, seam) * insideSquare;
                 glow += float3(0.75, 0.85, 1.0) * line * 0.38 * strong;
+            }
+            if (flags & 512u) {             // coach suggested square (green ring)
+                float ring = exp(-pow((r - 0.38) * 18.0, 2.0));
+                float3 gc = float3(0.22, 0.85, 0.48);
+                s.albedo = mix(s.albedo, gc, ring * 0.55 * insideSquare);
+                glow += gc * ring * 0.45 * strong * insideSquare;
+            }
+            if (flags & 1024u) {            // coach risky square (coral ring)
+                float ring = exp(-pow((r - 0.38) * 18.0, 2.0));
+                float3 rc = float3(1.0, 0.34, 0.26);
+                s.albedo = mix(s.albedo, rc, ring * 0.55 * insideSquare);
+                glow += rc * ring * 0.45 * strong * insideSquare;
             }
             if (flags & 128u) {             // keyboard cursor
                 float line = band(abs(seam - 0.045), 0.022, px) * step(0.22, min(abs(local.x), abs(local.y)));

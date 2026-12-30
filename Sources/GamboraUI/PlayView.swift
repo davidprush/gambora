@@ -27,6 +27,7 @@ struct PlayView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Pill(text: board.preset.caption, color: palette.cyan).background(palette.card.opacity(0.85), in: Capsule())
                             if let rules = model.lockedRules { RulesBadge(rules: rules, isKept: model.isKeptByPeer) }
+                            if let oddsBadge = model.activeOdds.badgeText { Pill(text: oddsBadge, color: palette.gold).background(palette.card.opacity(0.85), in: Capsule()) }
                         }
                         .padding(16)
                     }

@@ -13,9 +13,14 @@ public struct ArchivedGame: Codable, Identifiable, Equatable, Sendable {
     public var pgn: String
     public var analysis: GameAnalysis?
     public var isSample: Bool
+    /// Added in 1.4.0; optional so 1.0–1.3 archives decode cleanly.
+    public var odds: OddsConfig?
+    public var whiteProfileID: UUID?
+    public var blackProfileID: UUID?
 
     public init(id: UUID = UUID(), date: Date = Date(), title: String, game: Game, white: String, black: String,
-                event: String = "Casual game", analysis: GameAnalysis? = nil, isSample: Bool = false) {
+                event: String = "Casual game", analysis: GameAnalysis? = nil, isSample: Bool = false,
+                odds: OddsConfig? = nil, whiteProfileID: UUID? = nil, blackProfileID: UUID? = nil) {
         self.id = id
         self.date = date
         self.title = title
@@ -23,6 +28,9 @@ public struct ArchivedGame: Codable, Identifiable, Equatable, Sendable {
         result = game.outcome?.score ?? "*"
         self.analysis = analysis
         self.isSample = isSample
+        self.odds = odds?.isHandicap == true ? odds : nil
+        self.whiteProfileID = whiteProfileID
+        self.blackProfileID = blackProfileID
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy.MM.dd"
@@ -55,8 +63,13 @@ public struct CurrentGame: Codable, Equatable, Sendable {
     public var blackClock: Double?
     /// Name of the other player in a LAN match.
     public var opponentName: String?
+    /// Added in 1.4.0; optional for backward compatibility.
+    public var odds: OddsConfig?
+    public var whiteProfileID: UUID?
+    public var blackProfileID: UUID?
 
-    public init(id: UUID, kind: Kind, side: Side, tier: AITier, game: Game, clocks: (white: Double, black: Double)?, opponentName: String? = nil) {
+    public init(id: UUID, kind: Kind, side: Side, tier: AITier, game: Game, clocks: (white: Double, black: Double)?,
+                opponentName: String? = nil, odds: OddsConfig? = nil, whiteProfileID: UUID? = nil, blackProfileID: UUID? = nil) {
         self.id = id
         self.kind = kind
         self.side = side
@@ -66,6 +79,9 @@ public struct CurrentGame: Codable, Equatable, Sendable {
         whiteClock = clocks?.white
         blackClock = clocks?.black
         self.opponentName = opponentName
+        self.odds = odds?.isHandicap == true ? odds : nil
+        self.whiteProfileID = whiteProfileID
+        self.blackProfileID = blackProfileID
     }
 
     public var clocks: (white: Double, black: Double)? { whiteClock.flatMap { white in blackClock.map { (white, $0) } } }

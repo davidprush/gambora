@@ -9,11 +9,12 @@ import GamboraReplay
 import SwiftUI
 
 public enum AppTab: String, CaseIterable, Identifiable, Sendable {
-    case play, lan, replay, ai
+    case play, learn, lan, replay, ai
     public var id: String { rawValue }
     var title: String {
         switch self {
         case .play: return "Play"
+        case .learn: return "Learn"
         case .lan: return "LAN Match"
         case .replay: return "Replay Studio"
         case .ai: return "AI Opponent"
@@ -55,7 +56,10 @@ public final class AppModel: ObservableObject {
 
     @Published public var tab = AppTab.play {
         // Bonjour looks for matches only while the LAN page is open, or while a join is under way.
-        didSet { if tab != .lan, lan.isBrowsing, lan.state != .joining { lan.stopBrowsing() } }
+        didSet {
+            if tab == .learn, !assistancePolicy.allowsLearnTab { tab = .play; return }
+            if tab != .lan, lan.isBrowsing, lan.state != .joining { lan.stopBrowsing() }
+        }
     }
     @Published public private(set) var game = Game()
     @Published public private(set) var opponent = Opponent.computer
@@ -88,6 +92,31 @@ public final class AppModel: ObservableObject {
     /// Name of the other player, kept after the connection is gone.
     @Published public private(set) var lanOpponent = "the other player"
     @Published public var showsMoveEntry = false
+    /// Added in 1.4.0: Learn & Play Together state.
+    public let profiles: ProfileStore
+    public let puzzles: PuzzleStore
+    public let builtInPuzzles: [ChessPuzzle]
+    public let coachEngine = CoachEngine(tableBits: 16)
+    public let sparringOpponent = SparringOpponent(tableBits: 16)
+    @Published public private(set) var activeProfile: PlayerProfile
+    @Published public var showsPassPlaySetup = false
+    @Published public private(set) var activeOdds: OddsConfig = .equal
+    @Published public private(set) var whiteProfileID: UUID?
+    @Published public private(set) var blackProfileID: UUID?
+    @Published public var passPlayCoachSide: Side? = nil
+    @Published public var passPlayAutoRotate: Bool = true
+    /// True only for a game started from Pass & Play setup, so ordinary local games keep the 1.3.0 board orientation.
+    public private(set) var passPlaySession = false
+    @Published public private(set) var isTurningBoard = false
+    @Published public private(set) var heldMove: (move: Move, verdict: CoachVerdict)?
+    @Published public private(set) var lastCoachVerdict: CoachVerdict?
+    @Published public private(set) var coachAnnotations: [BoardAnnotation] = []
+    @Published public private(set) var activeHintLadder: HintLadder?
+    @Published public private(set) var hintLadderStep: Int = 0
+    @Published public private(set) var isEvaluatingCoach = false
+    private var coachStop = StopFlag()
+    var sparringUsedInGame = false
+    private var coachingUsedInGame = false
     @Published public var moveEntry = ""
     @Published public private(set) var moveEntryError: String?
 
@@ -116,6 +145,13 @@ public final class AppModel: ObservableObject {
     public init(settings given: AppSettings? = nil, archive: ArchiveStore? = nil, quiet: Bool = false) {
         let settings = given ?? AppSettings()
         self.settings = settings
+        let profileURL = archive.map { $0.folder.appending(path: "profiles.json") } ?? ProfileStore.defaultURL
+        let puzzleURL = archive.map { $0.folder.appending(path: "personal-puzzles.json") } ?? PuzzleStore.defaultURL
+        let profStore = ProfileStore(fileURL: profileURL)
+        self.profiles = profStore
+        self.puzzles = PuzzleStore(fileURL: puzzleURL)
+        self.builtInPuzzles = BuiltInPuzzles.loadAll()
+        self.activeProfile = profStore.activeProfile
         isQuiet = quiet
         sound = SoundPlayer(isSilent: quiet)
         lan = LANSession()
@@ -232,8 +268,20 @@ public final class AppModel: ObservableObject {
     /// The rules of a match hold until its game is over. Then the game can be analysed freely.
     private func isLocked(_ allowed: KeyPath<MatchRules, Bool>) -> Bool { opponent == .lan && !game.isOver && matchRules?[keyPath: allowed] == false }
 
-    public var isHintLocked: Bool { isLocked(\.hints) }
-    public var isEvaluationLocked: Bool { isLocked(\.liveEval) }
+    public var assistancePolicy: AssistancePolicy {
+        AssistancePolicy(isActiveLAN: opponent == .lan && !game.isOver, rules: matchRules)
+    }
+
+    public var activeCoachMode: CoachMode {
+        guard assistancePolicy.allowsCoach else { return .off }
+        if opponent == .local, let only = passPlayCoachSide, game.position.sideToMove != only {
+            return .off
+        }
+        return settings.values.coachMode
+    }
+
+    public var isHintLocked: Bool { !assistancePolicy.allowsHints }
+    public var isEvaluationLocked: Bool { !assistancePolicy.allowsEvaluation }
     /// A match without takebacks has none after its end either, because the result stands on both Macs.
     public var isUndoLocked: Bool { opponent == .lan && matchRules?.allowTakebacks == false }
 
@@ -277,6 +325,19 @@ public final class AppModel: ObservableObject {
         evaluation = (0, 0, nil)
         showsResult = false
         notice = nil
+        heldMove = nil
+        lastCoachVerdict = nil
+        coachAnnotations = []
+        activeHintLadder = nil
+        hintLadderStep = 0
+        isTurningBoard = false
+        passPlaySession = false
+        sparringUsedInGame = activeSparringOpponent != nil
+        coachingUsedInGame = (settings.values.coachMode != .off)
+        if opponent == .lan {
+            activeOdds = .equal
+            if tab == .learn { tab = .play }
+        }
         clearSelection()
         board.show(game.position)
         if preferences.flipsForBlack || opponent == .lan { board.face(opponent == .local ? .white : side, animated: !isQuiet) }
@@ -324,6 +385,17 @@ public final class AppModel: ObservableObject {
     private func stash() {
         guard hasGameInProgress else { return }
         saveGame()
+        if opponent == .local {
+            profiles.recordFinishedGame(whiteID: whiteProfileID, blackID: blackProfileID, winner: game.outcome?.score, isFamilyPassPlay: true)
+            activeProfile = profiles.activeProfile
+        } else if opponent == .computer {
+            profiles.recordFinishedGame(whiteID: side == .white ? activeProfile.id : nil, blackID: side == .black ? activeProfile.id : nil, winner: game.outcome?.score, isFamilyPassPlay: false)
+            if SparringFeature.isAvailable && sparringUsedInGame && !coachingUsedInGame && !activeOdds.isHandicap && firstPly == 0, let outcome = game.outcome {
+                let score: Double = outcome.winner == nil ? 0.5 : (outcome.winner == side ? 1.0 : 0.0)
+                profiles.recordSparringResult(profileID: activeProfile.id, score: score)
+            }
+            activeProfile = profiles.activeProfile
+        }
     }
 
     /// Writes the running game to disk, or removes the copy when there is nothing to resume.
@@ -482,17 +554,32 @@ public final class AppModel: ObservableObject {
         hint = nil
         isFindingHint = false
         hintStop.raise()
+        coachStop.raise()
+        isEvaluatingCoach = false
         refreshMarks()
     }
 
     /// Plays a move for the side whose turn it is on this Mac.
     public func play(_ move: Move) {
-        guard isPlayersTurn else { return }
+        guard isPlayersTurn, !isTurningBoard else { return }
         if opponent == .lan {
             // The time up to now is the player's own. The increment comes on top of what is left.
             if clockTimer != nil { tickClock() }
             guard !game.isOver, lan.play(move) else { return }
             if let given = lan.engine?.clocks { clocks = given }
+            commit(move)
+            return
+        }
+        let mode = activeCoachMode
+        if mode == .guided && !isQuiet {
+            evaluateBeforeCommit(move)
+            return
+        }
+        if mode == .quiet && !isQuiet {
+            let pos = game.position, hist = game.history
+            commit(move)
+            evaluateQuietAfterCommit(move, before: pos, history: hist)
+            return
         }
         commit(move)
     }
@@ -512,7 +599,30 @@ public final class AppModel: ObservableObject {
         if game.moves.count == 1 { lastTick = Date() }
         // The sound comes when the piece touches the board.
         if let played = game.moves.last { sound.play(events: SoundEvent.sounds(for: played, ending: game.outcome), pan: board.pan(of: move.to), after: seconds * 0.86) }
+        if let played = game.moves.last, played.move.isCastle {
+            profiles.unlock(.safeKing, for: activeProfile.id)
+            activeProfile = profiles.activeProfile
+        }
         if game.isOver { finish() } else {
+            if opponent == .local && passPlaySession && passPlayAutoRotate {
+                let nextSide = game.position.sideToMove
+                let delay = isQuiet ? 0 : (seconds + 0.08)
+                if delay <= 0 || board.isStill {
+                    board.face(nextSide, animated: false)
+                } else {
+                    isTurningBoard = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                        guard let self, self.opponent == .local, !self.game.isOver else {
+                            self?.isTurningBoard = false
+                            return
+                        }
+                        self.board.face(nextSide, animated: true)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.62) { [weak self] in
+                            self?.isTurningBoard = false
+                        }
+                    }
+                }
+            }
             analyse()
             thinkIfNeeded(after: seconds + 0.12)
         }
@@ -553,6 +663,19 @@ public final class AppModel: ObservableObject {
         if let hint {
             marks[hint.move.from, default: []].insert(.hint)
             marks[hint.move.to, default: []].insert(.hint)
+        }
+        if values.coachAnnotations && assistancePolicy.allowsCoach {
+            for ann in coachAnnotations {
+                switch ann.kind {
+                case .riskyMove:
+                    marks[ann.to, default: []].insert(.coachRisky)
+                case .suggestedMove:
+                    marks[ann.from, default: []].insert(.coachSuggested)
+                    marks[ann.to, default: []].insert(.coachSuggested)
+                case .keyPiece:
+                    marks[ann.from, default: []].insert(.hint)
+                }
+            }
         }
         board.marks = marks
         board.arc = hint.map { HintArc(from: $0.move.from, to: $0.move.to) }
@@ -718,7 +841,8 @@ public final class AppModel: ObservableObject {
             opponent == .local ? who.name : who == side ? preferences.playerName : (opponent == .computer ? "Gambora AI (\(tier.title))" : lanOpponent)
         }
         var saved = ArchivedGame(id: id, title: title, game: game, white: label(.white), black: label(.black),
-                                 event: opponent == .lan ? "LAN match" : "Casual game")
+                                 event: opponent == .lan ? "LAN match" : "Casual game",
+                                 odds: activeOdds, whiteProfileID: whiteProfileID, blackProfileID: blackProfileID)
         try? store.save(saved)
         replay.refresh()
         guard !isQuiet else { return }
@@ -967,5 +1091,208 @@ extension SoundEvent {
         if let ending, ending.winner == nil { return [landing, .draw] }
         if played.move.isPromotion { return [landing, .promotion] }
         return played.san.hasSuffix("+") ? [landing, .check] : [landing]
+    }
+
+}
+
+extension AppModel {
+    // MARK: 1.4.0 Learn & Play Together
+
+    public func startPassAndPlay(
+        whiteProfileID: UUID?,
+        blackProfileID: UUID?,
+        odds: OddsConfig = .equal,
+        clocks: (white: Double, black: Double)? = nil,
+        coachMode: CoachMode = .off,
+        coachOnlySide: Side? = nil,
+        autoRotate: Bool = true
+    ) {
+        self.activeOdds = odds
+        self.whiteProfileID = whiteProfileID
+        self.blackProfileID = blackProfileID
+        self.passPlayCoachSide = coachOnlySide
+        self.passPlayAutoRotate = autoRotate
+        settings.values.coachMode = coachMode
+        settings.values.passPlayAutoRotate = autoRotate
+        let startGame = Game(start: odds.startingPosition())
+        begin(opponent: .local, side: .white, clocks: clocks, from: startGame, firstPly: 0)
+        passPlaySession = true
+        tab = .play
+        if isReady { sound.play(.gameStart) }
+    }
+
+    public func startWithOdds(opponent: Opponent, side: Side, minutes: Int, odds: OddsConfig) {
+        self.activeOdds = odds
+        self.whiteProfileID = side == .white ? activeProfile.id : nil
+        self.blackProfileID = side == .black ? activeProfile.id : nil
+        let startGame = Game(start: odds.startingPosition())
+        let clocks = minutes > 0 ? (Double(minutes * 60), Double(minutes * 60)) : nil
+        begin(opponent: opponent, side: side, clocks: clocks, from: startGame, firstPly: 0)
+        tab = .play
+        if isReady { sound.play(.gameStart) }
+    }
+
+    @discardableResult
+    public func evaluateCandidateForCoach(_ move: Move, mode: CoachMode? = nil, bestNodes: Int = 60_000, candidateNodes: Int = 40_000) -> CoachVerdict? {
+        let effective = mode ?? activeCoachMode
+        guard assistancePolicy.allowsCoach, effective != .off else { return nil }
+        guard let verdict = coachEngine.evaluate(move: move, in: game.position, history: game.history, mode: effective, bestNodes: bestNodes, candidateNodes: candidateNodes) else {
+            return nil
+        }
+        if verdict.shouldHold {
+            heldMove = (move, verdict)
+            coachAnnotations = verdict.annotations
+            refreshMarks()
+        } else {
+            heldMove = nil
+            lastCoachVerdict = verdict
+            coachAnnotations = verdict.annotations
+            refreshMarks()
+        }
+        return verdict
+    }
+
+    private func evaluateBeforeCommit(_ move: Move) {
+        coachStop.raise()
+        let stop = StopFlag()
+        coachStop = stop
+        isEvaluatingCoach = true
+        let position = game.position, history = game.history, engine = coachEngine
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.70) { stop.raise() }
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let verdict = engine.evaluate(move: move, in: position, history: history, mode: .guided, stop: stop)
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.isEvaluatingCoach = false
+                guard self.game.position == position else { return }
+                if let verdict, verdict.shouldHold {
+                    self.heldMove = (move, verdict)
+                    self.coachAnnotations = verdict.annotations
+                    self.refreshMarks()
+                } else {
+                    self.heldMove = nil
+                    self.lastCoachVerdict = verdict
+                    self.coachAnnotations = verdict?.annotations ?? []
+                    self.commit(move)
+                }
+            }
+        }
+    }
+
+    private func evaluateQuietAfterCommit(_ move: Move, before position: Position, history: [UInt64]) {
+        coachStop.raise()
+        let stop = StopFlag()
+        coachStop = stop
+        let engine = coachEngine
+        Task.detached(priority: .utility) { [weak self] in
+            let verdict = engine.evaluate(move: move, in: position, history: history, mode: .quiet, stop: stop)
+            await MainActor.run { [weak self] in
+                guard let self, !stop.isRaised, self.assistancePolicy.allowsCoach else { return }
+                self.lastCoachVerdict = verdict
+                self.coachAnnotations = verdict?.annotations ?? []
+                self.refreshMarks()
+            }
+        }
+    }
+
+    public func tryAnotherMove() {
+        heldMove = nil
+        coachAnnotations = []
+        clearSelection()
+        refreshMarks()
+    }
+
+    public func showHeldMoveWhy() {
+        guard let held = heldMove else { return }
+        var anns = held.verdict.annotations
+        if let ref = held.verdict.refutationMove {
+            anns.append(BoardAnnotation(from: ref.from, to: ref.to, kind: .riskyMove, badge: "!"))
+        }
+        coachAnnotations = anns
+        refreshMarks()
+    }
+
+    public func playHeldMoveAnyway() {
+        guard let held = heldMove else { return }
+        heldMove = nil
+        lastCoachVerdict = held.verdict
+        coachAnnotations = []
+        commit(held.move)
+    }
+
+    public func startHintLadder() {
+        guard assistancePolicy.allowsHints, let h = hint else { return }
+        activeHintLadder = h.ladder(in: game.position)
+        hintLadderStep = 1
+    }
+
+    public func advanceHintLadder() {
+        guard let ladder = activeHintLadder else { return }
+        hintLadderStep = min(3, hintLadderStep + 1)
+        if hintLadderStep == 2 {
+            coachAnnotations = [BoardAnnotation(from: ladder.step2PieceSquare, to: ladder.step2PieceSquare, kind: .keyPiece)]
+            refreshMarks()
+        } else if hintLadderStep == 3 {
+            coachAnnotations = [BoardAnnotation(from: ladder.step3Move.from, to: ladder.step3Move.to, kind: .suggestedMove)]
+            refreshMarks()
+        }
+    }
+
+    public func clearHintLadder() {
+        activeHintLadder = nil
+        hintLadderStep = 0
+        coachAnnotations = []
+        refreshMarks()
+    }
+
+    public func selectProfile(_ id: UUID) {
+        try? profiles.selectActive(id)
+        activeProfile = profiles.activeProfile
+    }
+
+    public func addProfile(nickname: String, avatar: String, isLearner: Bool) throws {
+        _ = try profiles.addProfile(nickname: nickname, avatar: avatar, isLearner: isLearner)
+        activeProfile = profiles.activeProfile
+    }
+
+    public func recordPuzzleSolved(_ puzzle: ChessPuzzle) {
+        profiles.recordPuzzleSolved(profileID: activeProfile.id, puzzle: puzzle)
+        activeProfile = profiles.activeProfile
+    }
+
+    public func saveTurningPointAsPuzzle(_ tp: ReviewTurningPoint, from game: Game, title: String) {
+        guard tp.ply >= 1, tp.ply <= game.moves.count else { return }
+        let pos = game.positions[tp.ply - 1]
+        let bestUCI = tp.bestSAN.flatMap { pos.move(san: $0)?.uci } ?? game.moves[tp.ply - 1].move.uci
+        let fromSq = pos.move(uci: bestUCI).map { Squares.name($0.from) } ?? "e2"
+        let sideWord = pos.sideToMove == .white ? "White" : "Black"
+        let puzzle = ChessPuzzle(
+            id: "personal-\(UUID().uuidString.prefix(8))",
+            title: "Move \(tp.moveNumber) · \(title)",
+            prompt: "\(sideWord) to move — find a stronger move than \(tp.playedSAN).",
+            source: title,
+            fen: pos.fen,
+            solutionUCI: [bestUCI],
+            difficulty: .club,
+            theme: .personalMistake,
+            hint1: tp.summary,
+            hint2Square: fromSq,
+            hint3Reason: tp.summary,
+            isPersonal: true
+        )
+        try? puzzles.save(puzzle)
+    }
+
+    /// The Sparring opponent for this computer game, or nil when the computer plays as Classic.
+    public var activeSparringOpponent: SparringOpponent? {
+        guard opponent == .computer, SparringFeature.isEnabled(settings.values.sparring) else { return nil }
+        return sparringOpponent
+    }
+
+    public func acceptAdaptiveSuggestion() {
+        guard SparringFeature.isAvailable, let suggestion = activeProfile.adaptiveSuggestion else { return }
+        profiles.applySparringLevel(profileID: activeProfile.id, level: suggestion.suggestedLevel)
+        settings.values.sparring.level = suggestion.suggestedLevel
+        activeProfile = profiles.activeProfile
     }
 }

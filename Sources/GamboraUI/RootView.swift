@@ -13,7 +13,7 @@ public struct RootView: View {
     }
 
     public var body: some View {
-        Themed(mode: settings.values.theme) { RootContent(model: model, settings: settings, hud: model.hud, chat: model.chat) }
+        Themed(mode: settings.values.theme, accent: settings.values.accent) { RootContent(model: model, settings: settings, hud: model.hud, chat: model.chat) }
             .frame(minWidth: 1100, idealWidth: 1440, minHeight: 720, idealHeight: 900)
     }
 }
@@ -39,6 +39,7 @@ private struct RootContent: View {
         .disabled(model.question != nil)
         .overlay { if let question = model.question { confirmation(question) } }
         .sheet(isPresented: $model.showsNewGame) { NewGameSheet(model: model, settings: settings) }
+        .sheet(isPresented: $model.showsPassPlaySetup) { PassPlaySetupSheet(model: model) }
         .onChange(of: isImmersive) { showsTabs = false }
     }
 
@@ -55,9 +56,9 @@ private struct RootContent: View {
             HStack(spacing: 6) {
                 ForEach(AppTab.allCases) { tab in
                     let chosen = model.tab == tab
-                    Button { model.tab = tab } label: {
+                    Button { if tab != .learn || model.assistancePolicy.allowsLearnTab { model.tab = tab } } label: {
                         Text(tab.title).font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(chosen ? Color.white : palette.secondary)
+                            .foregroundStyle(chosen ? palette.onAccent : palette.secondary)
                             .padding(.horizontal, 14).padding(.vertical, 7)
                             .background(chosen ? palette.accent : Color.clear, in: RoundedRectangle(cornerRadius: 8))
                             .contentShape(Rectangle())
@@ -134,8 +135,9 @@ private struct RootContent: View {
     @ViewBuilder private var page: some View {
         switch model.tab {
         case .play: PlayView(model: model, board: model.board, settings: settings, hud: hud)
+        case .learn: LearnView(model: model, settings: settings)
         case .lan: LANView(model: model, settings: settings)
-        case .replay: ReplayView(replay: model.replay, settings: settings) { model.isTyping = $0 }
+        case .replay: ReplayView(model: model, replay: model.replay, settings: settings) { model.isTyping = $0 }
         case .ai: AIView(model: model, settings: settings)
         }
     }
@@ -158,7 +160,7 @@ public struct NewGameSheet: View {
     }
 
     public var body: some View {
-        Themed(mode: settings.values.theme) { NewGameForm(model: model, settings: settings) }
+        Themed(mode: settings.values.theme, accent: settings.values.accent) { NewGameForm(model: model, settings: settings) }
     }
 }
 

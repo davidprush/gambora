@@ -29,7 +29,7 @@ public struct SettingsView: View {
     }
 
     public var body: some View {
-        Themed(mode: settings.values.theme) { SettingsContent(model: model, settings: settings) }
+        Themed(mode: settings.values.theme, accent: settings.values.accent) { SettingsContent(model: model, settings: settings) }
             .frame(width: 720, height: 540)
     }
 }
@@ -51,7 +51,7 @@ private struct SettingsContent: View {
                             Text(section.title)
                         }
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(chosen ? Color.white : palette.secondary)
+                            .foregroundStyle(chosen ? palette.onAccent : palette.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12).padding(.vertical, 8)
                             .background(chosen ? palette.accent : Color.clear, in: RoundedRectangle(cornerRadius: 8))
@@ -114,6 +114,9 @@ private struct SettingsContent: View {
             line("Theme", settings.values.theme == .system ? "Follows macOS" : nil) {
                 Choices(values: ThemeMode.allCases.map { ($0, $0.title) }, selection: $settings.values.theme, label: "Theme")
             }
+            line("Accent", "Blue is default; Gold changes only the accent hue") {
+                Choices(values: AccentChoice.allCases.map { ($0, $0.title) }, selection: $settings.values.accent, label: "Accent")
+            }
             line("Piece set") { Choices(values: PieceSet.allCases.map { ($0, short($0)) }, selection: $settings.values.pieces, label: "Piece set") }
             line("Board material") { Choices(values: BoardStyle.allCases.map { ($0, $0.title) }, selection: $settings.values.board, label: "Board material") }
             line("Shadow quality") { Choices(values: ShadowQuality.allCases.map { ($0, $0.title) }, selection: $settings.values.shadows, label: "Shadow quality") }
@@ -130,6 +133,7 @@ private struct SettingsContent: View {
         case .brass: return "Brass"
         case .crystal: return "Crystal"
         case .wood: return "Wood"
+        case .explorer: return "Explorer"
         }
     }
 
