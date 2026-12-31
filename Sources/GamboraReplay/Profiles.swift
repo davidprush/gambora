@@ -1,5 +1,6 @@
 import Foundation
 import GamboraAI
+import GamboraCore
 
 public enum AchievementID: String, CaseIterable, Codable, Identifiable, Sendable {
     case safeKing
@@ -58,6 +59,10 @@ public struct PlayerProfile: Codable, Identifiable, Equatable, Sendable {
     public var gamesReviewed: Int
     public var solvedPuzzleIDs: Set<String>
     public var achievements: Set<AchievementID>
+    /// Added in 1.5.0: optional per-profile kid-friendly presentation mode (never changes rules or engine strength).
+    public var kidFriendly: Bool?
+
+    public var isKidFriendly: Bool { kidFriendly ?? false }
 
     public init(
         id: UUID = UUID(),
@@ -65,7 +70,8 @@ public struct PlayerProfile: Codable, Identifiable, Equatable, Sendable {
         avatar: String,
         isLearner: Bool = false,
         coachDefault: CoachMode = .off,
-        sparringLevel: Int = 1000
+        sparringLevel: Int = 1000,
+        kidFriendly: Bool? = nil
     ) {
         self.id = id
         self.nickname = nickname
@@ -78,6 +84,7 @@ public struct PlayerProfile: Codable, Identifiable, Equatable, Sendable {
         gamesReviewed = 0
         solvedPuzzleIDs = []
         achievements = []
+        self.kidFriendly = kidFriendly
     }
 
     public var puzzlesSolved: Int { solvedPuzzleIDs.count }
@@ -273,5 +280,86 @@ public final class ProfileStore {
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         let data = try JSONEncoder().encode(db)
         try data.write(to: fileURL, options: .atomic)
+    }
+}
+
+
+/// Optional handicap auto-balancing suggestion after a family series. Applied only when accepted.
+public struct HandicapSuggestion: Equatable, Sendable {
+    public let recommendedOdds: OddsConfig
+    public let summary: String
+    public let reason: String
+
+    public init(recommendedOdds: OddsConfig, summary: String, reason: String) {
+        self.recommendedOdds = recommendedOdds
+        self.summary = summary
+        self.reason = reason
+    }
+}
+
+public enum HandicapAdvisor {
+    private static let ladder: [OddsKind] = [.equal, .pawnF, .knightQ, .rookQ]
+
+    /// Analyses recent finished games between two profiles and suggests an adjustment if one side dominates.
+    public static func suggest(recentGames: [ArchivedGame], whiteProfileID: UUID, blackProfileID: UUID) -> HandicapSuggestion? {
+        let series = recentGames
+            .filter { !$0.isSample && (($0.whiteProfileID == whiteProfileID && $0.blackProfileID == blackProfileID) || ($0.whiteProfileID == blackProfileID && $0.blackProfileID == whiteProfileID)) }
+            .sorted { $0.date > $1.date }
+            .prefix(6)
+        guard series.count >= 3 else { return nil }
+
+        var whiteWins = 0.0
+        var blackWins = 0.0
+        for g in series {
+            let whiteIsFirst = (g.whiteProfileID == whiteProfileID)
+            switch g.result {
+            case "1-0":
+                if whiteIsFirst { whiteWins += 1 } else { blackWins += 1 }
+            case "0-1":
+                if whiteIsFirst { blackWins += 1 } else { whiteWins += 1 }
+            case "1/2-1/2":
+                whiteWins += 0.5; blackWins += 0.5
+            default: break
+            }
+        }
+        let total = Double(series.count)
+        let latestOdds = series.first?.odds ?? OddsConfig()
+        let currentKind = latestOdds.kind
+        let currentIdx = ladder.firstIndex(of: currentKind) ?? 0
+
+        if whiteWins / total >= 0.75 {
+            if currentKind != .equal && latestOdds.giver == .black {
+                let next = ladder[max(0, currentIdx - 1)]
+                let cfg = OddsConfig(kind: next, giver: .black)
+                return HandicapSuggestion(recommendedOdds: cfg, summary: "Ease odds to \(next.title)", reason: "Recent series is \(Int(whiteWins))–\(Int(blackWins)); stepping odds down keeps games close.")
+            } else if currentIdx + 1 < ladder.count {
+                let next = ladder[currentIdx + 1]
+                let cfg = OddsConfig(kind: next, giver: .white)
+                return HandicapSuggestion(recommendedOdds: cfg, summary: "Try \(next.title) (White gives odds)", reason: "White won \(Int(whiteWins)) of the last \(series.count) games.")
+            }
+        } else if blackWins / total >= 0.75 {
+            if currentKind != .equal && latestOdds.giver == .white {
+                let next = ladder[max(0, currentIdx - 1)]
+                let cfg = OddsConfig(kind: next, giver: .white)
+                return HandicapSuggestion(recommendedOdds: cfg, summary: "Ease odds to \(next.title)", reason: "Recent series is \(Int(blackWins))–\(Int(whiteWins)); stepping odds down keeps games close.")
+            } else if currentIdx + 1 < ladder.count {
+                let next = ladder[currentIdx + 1]
+                let cfg = OddsConfig(kind: next, giver: .black)
+                return HandicapSuggestion(recommendedOdds: cfg, summary: "Try \(next.title) (Black gives odds)", reason: "Black won \(Int(blackWins)) of the last \(series.count) games.")
+            }
+        }
+        return nil
+    }
+}
+
+public extension ProfileStore {
+    /// Enables or disables per-profile kid-friendly presentation mode.
+    func setKidFriendly(_ enabled: Bool, for id: UUID) {
+        guard let idx = db.profiles.firstIndex(where: { $0.id == id }) else { return }
+        db.profiles[idx].kidFriendly = enabled
+        if enabled && db.profiles[idx].coachDefault == .off {
+            db.profiles[idx].coachDefault = .guided
+        }
+        try? persist()
     }
 }

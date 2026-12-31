@@ -68,8 +68,39 @@ public final class LANSession {
     /// Seconds a join attempt may take once the network answers, and how long both Macs wait for a lost connection.
     public var joinTimeout = 6.0
     public var reconnectWindow = 90.0
-    /// Seconds without any sign of life before the connection counts as lost.
+    /// Reconnect window for remote Tailscale matches (default 90 s; host may extend to 180 s per D4).
+    public var remoteReconnectWindow = 90.0
+    /// Seconds without any sign of life before the connection counts as lost (LAN route).
     public var silenceLimit = 8.0
+    /// Longer silence limit for remote Tailscale routes (default 15 s) to tolerate relay jitter.
+    public var remoteSilenceLimit = 15.0
+
+    /// Active transport (local Bonjour or direct Tailscale).
+    public private(set) var transport: ConnectionTransport = .localBonjour { didSet { if transport != oldValue { onChange?() } } }
+    /// Display-only connection quality label derived from ping/pong round-trip time.
+    public private(set) var connectionQuality: ConnectionQuality? { didSet { if connectionQuality != oldValue { onChange?() } } }
+    /// Ordered route fallback state when joining over Tailscale.
+    public private(set) var routePlanner: RemoteRoutePlanner? { didSet { if routePlanner != oldValue { onChange?() } } }
+    /// Incoming or outgoing remote peer awaiting explicit user approval.
+    public private(set) var pendingPeerRequest: PendingPeerRequest? { didSet { if pendingPeerRequest != oldValue { onChange?() } } }
+    /// Passive Tailscale availability on this Mac. Never installs or starts Tailscale.
+    public private(set) var tailscaleAvailability: TailscaleAvailability = TailscaleAvailability.detectPassively()
+    /// Approved remote peers store (separate local file in app; in-memory in tests).
+    public var approvedPeers: ApprovedPeerStore = .inMemory()
+    /// Whether remote peers require explicit approval in addition to the TLS-PSK match code.
+    public var requireRemoteApproval = true
+    /// Test hook: enforce peer approval even on 127.0.0.1 loopback connections.
+    public var requireApprovalForLoopback = false
+    /// Test/host hook: bind the listener strictly to 127.0.0.1.
+    public var bindLoopbackOnly = false
+    /// Negotiated voice-free emotes for the active match.
+    public private(set) var emotes = LANEmoteTracker()
+    public var onEmote: ((LANEmoteEvent) -> Void)?
+    private var pendingPeerConnection: NWConnection?
+    private var pendingOutboundJoin: (() -> Void)?
+    private var activeDirectAddress: String?
+    private var activePSKIdentity: String = "gambora"
+    private var reconnectAttemptCount = 0
 
     /// Wrong codes a host accepts before it changes its code, or before it stops answering for a while during a match.
     public static let attemptLimit = 5
@@ -112,12 +143,17 @@ public final class LANSession {
 
     // MARK: Parameters
 
-    static func parameters(key: Data) -> NWParameters {
+    static func parameters(key: Data, identityName: String = "gambora", extraKey: (key: Data, identity: String)? = nil, bindLoopbackOnly: Bool = false) -> NWParameters {
         let tls = NWProtocolTLS.Options()
         let options = tls.securityProtocolOptions
         let secret = key.withUnsafeBytes { DispatchData(bytes: $0) }
-        let identity = Data("gambora".utf8).withUnsafeBytes { DispatchData(bytes: $0) }
+        let identity = Data(identityName.utf8).withUnsafeBytes { DispatchData(bytes: $0) }
         sec_protocol_options_add_pre_shared_key(options, secret as __DispatchData, identity as __DispatchData)
+        if let extraKey {
+            let s2 = extraKey.key.withUnsafeBytes { DispatchData(bytes: $0) }
+            let id2 = Data(extraKey.identity.utf8).withUnsafeBytes { DispatchData(bytes: $0) }
+            sec_protocol_options_add_pre_shared_key(options, s2 as __DispatchData, id2 as __DispatchData)
+        }
         sec_protocol_options_append_tls_ciphersuite(options, tls_ciphersuite_t(rawValue: UInt16(TLS_PSK_WITH_AES_128_GCM_SHA256))!)
         sec_protocol_options_set_min_tls_protocol_version(options, .TLSv12)
         sec_protocol_options_set_max_tls_protocol_version(options, .TLSv12)
@@ -126,8 +162,11 @@ public final class LANSession {
         tcp.enableKeepalive = true
         tcp.keepaliveIdle = 5
         let parameters = NWParameters(tls: tls, tcp: tcp)
-        parameters.includePeerToPeer = true
+        parameters.includePeerToPeer = !bindLoopbackOnly
         parameters.allowLocalEndpointReuse = true
+        if bindLoopbackOnly {
+            parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        }
         return parameters
     }
 
@@ -155,7 +194,8 @@ public final class LANSession {
         isAdvertised = false
         port = nil
         do {
-            let listener = try NWListener(using: LANSession.parameters(key: key))
+            let directKey = code.preSharedKey(salt: .direct(for: code))
+            let listener = try NWListener(using: LANSession.parameters(key: key, extraKey: (directKey, "gambora-direct"), bindLoopbackOnly: bindLoopbackOnly))
             if offer.advertise, let rules = engine?.rules {
                 let record = NWTXTRecord(["v": String(MatchEngine.version), "guest": offer.side.other.name.lowercased(), "salt": salt.hex, "rules": rules.record])
                 listener.service = NWListener.Service(name: String(offer.name.prefix(40)), type: LANSession.serviceType, txtRecord: record)
@@ -260,6 +300,15 @@ public final class LANSession {
                     self.wrongAttempts = 0
                     if self.connection != nil, self.state == .connected, Date().timeIntervalSince(self.lastHeard) < 5 {
                         incoming.cancel()
+                        return
+                    }
+                    let peerAddr = LANSession.remoteAddress(of: incoming.endpoint)
+                    let isRemote = LANSession.isRemotePeerAddress(peerAddr, includeLoopback: self.requireApprovalForLoopback)
+                    if isRemote { self.transport = .tailscaleDirect; self.activeDirectAddress = peerAddr }
+                    if self.requireRemoteApproval, isRemote, let peerAddr, !self.approvedPeers.isApproved(address: peerAddr) {
+                        self.pendingPeerConnection?.cancel()
+                        self.pendingPeerConnection = incoming
+                        self.pendingPeerRequest = PendingPeerRequest(label: "Remote Mac", address: peerAddr)
                         return
                     }
                     self.attach(incoming)
@@ -471,7 +520,7 @@ public final class LANSession {
     }
 
     private func connect(to target: NWEndpoint, service endpoint: NWEndpoint) {
-        let attempt = NWConnection(to: target, using: LANSession.parameters(key: key))
+        let attempt = NWConnection(to: target, using: LANSession.parameters(key: key, identityName: activePSKIdentity))
         connection = attempt
         attempt.stateUpdateHandler = { [weak self, weak attempt] newState in
             MainActor.assumeIsolated {
@@ -519,10 +568,12 @@ public final class LANSession {
         guard let engine else { return }
         if engine.isReady, !engine.game.isOver {
             if reconnectDeadline == nil {
-                let deadline = Date().addingTimeInterval(reconnectWindow), attempt = generation
+                let window = transport == .tailscaleDirect ? remoteReconnectWindow : reconnectWindow
+                let deadline = Date().addingTimeInterval(window), attempt = generation
                 reconnectDeadline = deadline
+                reconnectAttemptCount = 0
                 // Both Macs stop waiting at the end of the window, whoever has to call the other.
-                after(reconnectWindow) { session in
+                after(window) { session in
                     guard session.generation == attempt, session.reconnectDeadline == deadline else { return }
                     session.fail("The connection was lost and the other Mac did not come back.")
                 }
@@ -539,7 +590,9 @@ public final class LANSession {
 
     private func scheduleReconnect() {
         let attempt = generation
-        after(1) { session in
+        reconnectAttemptCount += 1
+        let delay: Double = transport == .tailscaleDirect ? min(4.0, pow(2.0, Double(max(0, reconnectAttemptCount - 1)))) : 1.0
+        after(delay) { session in
             guard session.generation == attempt, session.state == .reconnecting, session.connection == nil, let endpoint = session.joinedEndpoint else { return }
             session.open(endpoint)
         }
@@ -574,7 +627,16 @@ public final class LANSession {
             if let entry = result.added { onChat?(entry) }
             onChange?()
             return
-        case .hello(_, _, _, let features): waiting = chat.greeted(features)
+        case .emote(let id, let kind, let sentAt):
+            if let emote = LANEmote(rawValue: kind),
+               let ev = emotes.recordIncoming(emote, id: id, at: Date(timeIntervalSince1970: sentAt)) {
+                onEmote?(ev)
+                onChange?()
+            }
+            return
+        case .hello(_, _, _, let features):
+            waiting = chat.greeted(features)
+            emotes.noteHello(features: features)
         default: break
         }
         guard var current = engine else { return }
@@ -591,7 +653,7 @@ public final class LANSession {
         for event in result.events {
             switch event {
             case .started, .synced: state = .connected
-            case .latency(let value): latency = value
+            case .latency(let value): latency = value; connectionQuality = ConnectionQuality.classify(latencyMs: value)
             case .opponentLeft:
                 onEvent?(event)
                 fail("The other player left the match.")
@@ -618,7 +680,8 @@ public final class LANSession {
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, let connection = self.connection else { return }
-                if Date().timeIntervalSince(self.lastHeard) > self.silenceLimit { self.dropped(connection) } else { self.send(.ping(Date().timeIntervalSince1970)) }
+                let limit = self.transport == .tailscaleDirect ? self.remoteSilenceLimit : self.silenceLimit
+                if Date().timeIntervalSince(self.lastHeard) > limit { self.dropped(connection) } else { self.send(.ping(Date().timeIntervalSince1970)) }
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -666,6 +729,171 @@ public final class LANSession {
         onChange?()
     }
 
+    /// Sends a friendly voice-free emote if both Macs support emotes and the rate limit allows it.
+    @discardableResult
+    public func sendEmote(_ emote: LANEmote) -> Bool {
+        guard state == .connected, engine?.isReady == true,
+              let ev = emotes.recordOutgoing(emote) else { return false }
+        send(.emote(id: ev.id, kind: emote.rawValue, sentAt: ev.sentAt.timeIntervalSince1970))
+        onEmote?(ev)
+        onChange?()
+        return true
+    }
+
+    /// Refreshes passive Tailscale interface availability without running commands or showing dialogs.
+    public func refreshTailscaleAvailability() {
+        tailscaleAvailability = TailscaleAvailability.detectPassively()
+        onChange?()
+    }
+
+    /// Builds a plain-text remote invite (host:port + code + optional salt) for the running hosted match.
+    public func remoteInvite(hostAddress: String) -> RemoteInvite? {
+        guard let code, let port, case .success(let parsed) = RemoteEndpoint.parse(hostAddress) else { return nil }
+        let ep = RemoteEndpoint(host: parsed.host, port: parsed.port ?? port)
+        return RemoteInvite(endpoint: ep, code: code, salt: salt)
+    }
+
+    /// Joins a match over a direct Tailscale (or loopback) address with ordered fallback: Bonjour first, then MagicDNS name, then 100.x IP.
+    public func joinDirect(endpoint: RemoteEndpoint, code: MatchCode, salt: MatchSalt? = nil, name: String, fallbackIP: RemoteEndpoint? = nil, peerLabel: String? = nil) {
+        leave()
+        problem = nil
+        refreshTailscaleAvailability()
+
+        let localMatch = nearby.first
+        let planner = RemoteRoutePlanner(
+            bonjourMatchName: localMatch?.name,
+            remoteName: endpoint,
+            fallbackIP: fallbackIP,
+            defaultPort: endpoint.port ?? 0
+        )
+        routePlanner = planner
+
+        let isRemote = LANSession.isRemotePeerAddress(endpoint.host, includeLoopback: requireApprovalForLoopback)
+        if requireRemoteApproval, isRemote, !approvedPeers.isApproved(address: endpoint.host) {
+            pendingPeerRequest = PendingPeerRequest(label: peerLabel ?? "Remote Mac", address: endpoint.host)
+            pendingOutboundJoin = { [weak self] in
+                self?.startDirectJoin(endpoint: endpoint, code: code, salt: salt, name: name, fallbackIP: fallbackIP, planner: planner)
+            }
+            onChange?()
+            return
+        }
+
+        startDirectJoin(endpoint: endpoint, code: code, salt: salt, name: name, fallbackIP: fallbackIP, planner: planner)
+    }
+
+    private func startDirectJoin(endpoint: RemoteEndpoint, code: MatchCode, salt: MatchSalt?, name: String, fallbackIP: RemoteEndpoint?, planner: RemoteRoutePlanner) {
+        var activePlanner = planner
+        activePlanner.begin()
+        routePlanner = activePlanner
+
+        if let localMatch = nearby.first, let _ = localMatch.salt, !endpoint.isLoopback {
+            transport = .localBonjour
+            activePSKIdentity = "gambora"
+            join(code: code, name: name, match: localMatch)
+            return
+        }
+
+        guard let portNum = endpoint.port ?? fallbackIP?.port, let nwPort = NWEndpoint.Port(rawValue: portNum) else {
+            state = .failed("Enter a port with the remote address (for example peer-mac.tailnet.ts.net:54321).")
+            return
+        }
+
+        transport = .tailscaleDirect
+        activeDirectAddress = endpoint.host
+        self.code = code
+        if let salt {
+            self.salt = salt
+            self.key = code.preSharedKey(salt: salt)
+            self.activePSKIdentity = "gambora"
+        } else {
+            let directSalt = MatchSalt.direct(for: code)
+            self.salt = directSalt
+            self.key = code.preSharedKey(salt: directSalt)
+            self.activePSKIdentity = "gambora-direct"
+        }
+        engine = MatchEngine(guest: name)
+        state = .joining
+
+        let nwEndpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(endpoint.host), port: nwPort)
+        joinedEndpoint = nwEndpoint
+        let attemptGen = generation
+        let timeout = activePlanner.current?.timeout ?? 8.0
+        after(timeout) { session in
+            guard session.generation == attemptGen, session.state == .joining else { return }
+            if let fb = fallbackIP, fb.host != endpoint.host, let fbPort = fb.port ?? endpoint.port, let nwFbPort = NWEndpoint.Port(rawValue: fbPort) {
+                var updated = session.routePlanner
+                updated?.recordFailure("Timed out after \(Int(timeout)) s")
+                session.routePlanner = updated
+                let fbEndpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(fb.host), port: nwFbPort)
+                session.joinedEndpoint = fbEndpoint
+                session.connect(to: fbEndpoint, service: fbEndpoint)
+            } else {
+                var updated = session.routePlanner
+                updated?.recordFailure("Timed out after \(Int(timeout)) s")
+                session.routePlanner = updated
+                session.fail(session.tailscaleAvailability == .available
+                    ? "Could not reach \(endpoint.formatted). Check the address, code, and that the host is open."
+                    : TailscaleAvailability.unavailableMessage)
+            }
+        }
+        connect(to: nwEndpoint, service: nwEndpoint)
+    }
+
+    /// Approves the waiting incoming or outgoing remote peer and proceeds with the connection.
+    public func approvePendingPeer(kind: PeerApprovalKind = .always, label: String? = nil) {
+        guard let req = pendingPeerRequest else { return }
+        approvedPeers.approve(label: label ?? req.label, address: req.address, kind: kind)
+        pendingPeerRequest = nil
+        if let incoming = pendingPeerConnection {
+            pendingPeerConnection = nil
+            attach(incoming)
+        } else if let outbound = pendingOutboundJoin {
+            pendingOutboundJoin = nil
+            outbound()
+        }
+        onChange?()
+    }
+
+    /// Preview helper for GamboraRenderTool (no sockets).
+    public func stagePendingPeerForPreview(label: String, address: String) {
+        pendingPeerRequest = PendingPeerRequest(label: label, address: address)
+    }
+
+    /// Preview helper for GamboraRenderTool (no sockets).
+    public func stageRemoteEmotePreview(latencyMs: Double) {
+        transport = .tailscaleDirect
+        latency = latencyMs
+        connectionQuality = ConnectionQuality.classify(latencyMs: latencyMs)
+        emotes.noteHello(features: LANFeature.all)
+        state = .connected
+    }
+
+    /// Declines the waiting remote peer and closes any pending connection.
+    public func declinePendingPeer() {
+        pendingPeerRequest = nil
+        pendingPeerConnection?.cancel()
+        pendingPeerConnection = nil
+        pendingOutboundJoin = nil
+        onChange?()
+    }
+
+    static func remoteAddress(of endpoint: NWEndpoint) -> String? {
+        if case .hostPort(let host, _) = endpoint {
+            let raw = "\(host)"
+            return raw.split(separator: "%").first.map(String.init) ?? raw
+        }
+        return nil
+    }
+
+    static func isRemotePeerAddress(_ address: String?, includeLoopback: Bool) -> Bool {
+        guard let address, !address.isEmpty else { return false }
+        if case .success(let ep) = RemoteEndpoint.parse(address) {
+            if ep.isLoopback { return includeLoopback }
+            return ep.isTailscaleIP || ep.isTailscaleName || (!address.hasPrefix("192.168.") && !address.hasPrefix("10.") && !address.hasPrefix("fe80:"))
+        }
+        return false
+    }
+
     /// Ends the session on purpose and tells the other Mac.
     public func leave() {
         if let connection, engine?.isReady == true, let data = try? Framing.encode(.bye) {
@@ -702,6 +930,17 @@ public final class LANSession {
     private func stopNetwork() {
         generation += 1
         chat = LANChatLog()
+        emotes = LANEmoteTracker()
+        connectionQuality = nil
+        pendingPeerConnection?.cancel()
+        pendingPeerConnection = nil
+        pendingPeerRequest = nil
+        pendingOutboundJoin = nil
+        if let addr = activeDirectAddress { approvedPeers.consumeOneTimeApproval(for: addr) }
+        activeDirectAddress = nil
+        transport = .localBonjour
+        activePSKIdentity = "gambora"
+        reconnectAttemptCount = 0
         heartbeat?.invalidate()
         heartbeat = nil
         listener?.cancel()

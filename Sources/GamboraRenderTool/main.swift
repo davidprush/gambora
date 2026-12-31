@@ -28,6 +28,7 @@ case "new": try MainActor.assumeIsolated { try WindowPictures.runNew(target) }
 case "hud": try MainActor.assumeIsolated { try WindowPictures.runHUD(target) }
 case "rules": try MainActor.assumeIsolated { try WindowPictures.runRules(target) }
 case "v140": try MainActor.assumeIsolated { try V140Pictures.run(target) }
+case "v150": try MainActor.assumeIsolated { try V150Pictures.run(target) }
 case "v140gold": try MainActor.assumeIsolated { try GoldMatchPictures.run(target) }
 case "renders": try MainActor.assumeIsolated { try WindowPictures.run(target) }
 default:

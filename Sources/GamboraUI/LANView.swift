@@ -7,6 +7,7 @@ struct LANView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var settings: AppSettings
     @State private var share: NSView?
+    private var showsTailscale: Bool { model.lanShowsTailscale }
     @Environment(\.palette) private var palette
 
     private var lan: LANSession { model.lan }
@@ -14,12 +15,19 @@ struct LANView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Two Macs, one local network").font(.system(size: 20, weight: .bold))
+                Text(showsTailscale ? "Play Over Tailscale" : "Two Macs, one local network").font(.system(size: 20, weight: .bold))
                 Spacer()
-                Text("No accounts · no internet required").font(.system(size: 12)).foregroundStyle(palette.muted)
+                Choices(values: [(false, "Local LAN"), (true, "Tailscale")], selection: $model.lanShowsTailscale, label: "Network mode").frame(width: 210)
+                Text("No accounts · encrypted TLS-PSK").font(.system(size: 12)).foregroundStyle(palette.muted)
             }
             .padding(.horizontal, 4)
-            if let problem = lan.problem { problemCard(problem) }
+            if let problem = lan.problem, !showsTailscale { problemCard(problem) }
+            if let req = lan.pendingPeerRequest, !showsTailscale {
+                PeerApprovalCard(request: req, onApprove: { lan.approvePendingPeer(kind: $0) }, onDecline: { lan.declinePendingPeer() })
+            }
+            if showsTailscale {
+                ScrollView { TailscaleConnectPanel(model: model, settings: settings) }
+            } else {
             HStack(spacing: 14) {
                 if isHosting {
                     hostCard
@@ -40,6 +48,7 @@ struct LANView: View {
                         connectionCard.frame(height: 160)
                     }
                 }
+            }
             }
         }
         .padding(14)

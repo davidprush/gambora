@@ -29,7 +29,7 @@ final class LANChatProtocolTests: XCTestCase {
         XCTAssertEqual(MatchEngine.version, 2)
         guard case .hello(let version, _, _, let features) = MatchEngine(guest: "Mira").greeting() else { return XCTFail("no hello") }
         XCTAssertEqual(version, 2)
-        XCTAssertEqual(features, ["chat", "rules"])
+        XCTAssertEqual(features, ["chat", "rules", "emotes"])
     }
 
     func testOlderVersionsReadTheNewHello() throws {

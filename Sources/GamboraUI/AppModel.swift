@@ -76,6 +76,8 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var clocks: (white: Double, black: Double)?
     @Published public private(set) var evaluatorName = "PeSTO CPU"
     @Published public var notice: String?
+    @Published public var latestEmote: LANEmoteEvent?
+    @Published public var lanShowsTailscale = false
     @Published public var showsNewGame = false
     @Published public var showsResult = false
     /// Rules and colour for the next match hosted here. They lock when the match opens.
@@ -174,6 +176,20 @@ public final class AppModel: ObservableObject {
         replay.onBranch = { [weak self] game in self?.branch(game) }
         lan.onChange = { [weak self] in self?.lanChanged() }
         lan.onEvent = { [weak self] event in self?.lanEvent(event) }
+        if store != nil {
+            let peerURL = URL.applicationSupportDirectory.appending(path: "Gambora/approved-peers.json")
+            lan.approvedPeers = ApprovedPeerStore(fileURL: peerURL)
+        } else {
+            lan.approvedPeers = .inMemory()
+        }
+        lan.remoteReconnectWindow = settings.values.remoteReconnectExtended ? 180.0 : 90.0
+        lan.onEmote = { [weak self] ev in
+            guard let self, self.settings.values.showEmotes else { return }
+            self.latestEmote = ev
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                if self?.latestEmote?.id == ev.id { self?.latestEmote = nil }
+            }
+        }
         board.onClick = { [weak self] hit in self?.click(hit) }
         board.onTarget = { [weak self] hit in self?.target(hit) }
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification).sink { [weak self] _ in self?.lan.retryAfterDenial() }.store(in: &links)
@@ -203,6 +219,13 @@ public final class AppModel: ObservableObject {
     /// The player has made a move that would be lost if the game were replaced.
     public var hasGameInProgress: Bool {
         !game.isOver && game.moves.dropFirst(firstPly).contains { opponent == .local || $0.piece.side == side }
+    }
+
+    /// Preview helper for GamboraRenderTool (no sockets).
+    public func stageRemoteEmotePreview(emote: LANEmote, latencyMs: Double) {
+        opponent = .lan
+        lan.stageRemoteEmotePreview(latencyMs: latencyMs)
+        latestEmote = LANEmoteEvent(emote: emote, fromOpponent: true)
     }
 
     public var isPlayersTurn: Bool {
@@ -841,8 +864,9 @@ public final class AppModel: ObservableObject {
             opponent == .local ? who.name : who == side ? preferences.playerName : (opponent == .computer ? "Gambora AI (\(tier.title))" : lanOpponent)
         }
         var saved = ArchivedGame(id: id, title: title, game: game, white: label(.white), black: label(.black),
-                                 event: opponent == .lan ? "LAN match" : "Casual game",
-                                 odds: activeOdds, whiteProfileID: whiteProfileID, blackProfileID: blackProfileID)
+                                 event: opponent == .lan ? (lan.transport == .tailscaleDirect ? "Remote match" : "LAN match") : "Casual game",
+                                 odds: activeOdds, whiteProfileID: whiteProfileID, blackProfileID: blackProfileID,
+                                 isRemoteMatch: opponent == .lan && lan.transport == .tailscaleDirect)
         try? store.save(saved)
         replay.refresh()
         guard !isQuiet else { return }

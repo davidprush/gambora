@@ -31,6 +31,9 @@ struct ReplayView: View {
                     if replay.collection == .classics {
                         ClassicLibrary(replay: replay, onTyping: onTyping)
                         ClassicStory(replay: replay, showsMoves: $showsMoves).frame(height: min(430, (geometry.size.height - 14) * 0.575))
+                    } else if replay.collection == .familyAlbum {
+                        ShelfPicker(replay: replay)
+                        FamilyAlbumView(replay: replay)
                     } else {
                         archive
                         if let current = replay.current, let analysis = current.analysis, let game = try? current.game(), model.assistancePolicy.allowsAlternateAnalysis {

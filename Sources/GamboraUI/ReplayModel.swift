@@ -7,7 +7,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The two shelves of the Replay Studio.
-public enum ReplayCollection: String, CaseIterable, Sendable { case classics, mine }
+public enum ReplayCollection: String, CaseIterable, Sendable { case classics, mine, familyAlbum }
 
 /// The Replay Studio: the classics, the archive, the open game and its timeline.
 @MainActor
@@ -24,6 +24,7 @@ public final class ReplayModel: ObservableObject {
     @Published public var era: ClassicEra?
     @Published public var theme: ClassicTheme?
     @Published public private(set) var games: [ArchivedGame] = []
+    @Published public var favouritesOnly = false
     @Published public private(set) var current: ArchivedGame?
     @Published public private(set) var timeline = ReplayTimeline(game: Game())
     /// A problem, shown in red.
@@ -60,6 +61,21 @@ public final class ReplayModel: ObservableObject {
         }
     }
 
+    /// Shared family games (Pass & Play, remote matches, or games between family profiles).
+    public var familyGames: [ArchivedGame] {
+        games.filter { $0.isFamilyGame && (!favouritesOnly || $0.isFavourite == true) }
+    }
+
+    public func setFamilyNote(_ note: String, for id: UUID) {
+        try? store?.setFamilyNote(note, for: id)
+        refresh()
+    }
+
+    public func toggleFavourite(for id: UUID) {
+        try? store?.toggleFavourite(for: id)
+        refresh()
+    }
+
     /// Classics that match the search and the filter.
     public var shownClassics: [ClassicGame] {
         classics.filter { (era == nil || $0.era == era) && (theme == nil || $0.themes.contains(theme!)) && $0.matches(search) }
@@ -75,7 +91,7 @@ public final class ReplayModel: ObservableObject {
 
     public func refresh() {
         games = store?.games ?? []
-        guard collection == .mine else { return }
+        guard collection == .mine || collection == .familyAlbum else { return }
         if let id = current?.id {
             if let updated = games.first(where: { $0.id == id }) { current = updated } else if let first = games.first { open(first.id) } else {
                 current = nil
@@ -95,7 +111,7 @@ public final class ReplayModel: ObservableObject {
             timeline.speed = speed
             current = game
             classic = found
-            collection = found == nil ? .mine : .classics
+            if found != nil { collection = .classics } else if collection == .classics { collection = .mine }
             message = nil
             note = nil
         } catch {

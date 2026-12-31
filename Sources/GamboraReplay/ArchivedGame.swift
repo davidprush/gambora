@@ -17,10 +17,19 @@ public struct ArchivedGame: Codable, Identifiable, Equatable, Sendable {
     public var odds: OddsConfig?
     public var whiteProfileID: UUID?
     public var blackProfileID: UUID?
+    /// Added in 1.5.0; optional so 1.0–1.4 archives decode cleanly.
+    public var familyNote: String?
+    public var isFavourite: Bool?
+    public var isRemoteMatch: Bool?
+
+    public var isFamilyGame: Bool {
+        !isSample && ((whiteProfileID != nil && blackProfileID != nil) || isRemoteMatch == true)
+    }
 
     public init(id: UUID = UUID(), date: Date = Date(), title: String, game: Game, white: String, black: String,
                 event: String = "Casual game", analysis: GameAnalysis? = nil, isSample: Bool = false,
-                odds: OddsConfig? = nil, whiteProfileID: UUID? = nil, blackProfileID: UUID? = nil) {
+                odds: OddsConfig? = nil, whiteProfileID: UUID? = nil, blackProfileID: UUID? = nil,
+                familyNote: String? = nil, isFavourite: Bool? = nil, isRemoteMatch: Bool? = nil) {
         self.id = id
         self.date = date
         self.title = title
@@ -31,6 +40,9 @@ public struct ArchivedGame: Codable, Identifiable, Equatable, Sendable {
         self.odds = odds?.isHandicap == true ? odds : nil
         self.whiteProfileID = whiteProfileID
         self.blackProfileID = blackProfileID
+        self.familyNote = familyNote
+        self.isFavourite = isFavourite
+        self.isRemoteMatch = isRemoteMatch
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy.MM.dd"
@@ -163,6 +175,21 @@ public final class ArchiveStore {
     public func delete(_ id: UUID) throws {
         try FileManager.default.removeItem(at: url(id))
         reload()
+    }
+
+    /// Updates the optional family album note for a saved game.
+    public func setFamilyNote(_ note: String?, for id: UUID) throws {
+        guard var entry = games.first(where: { $0.id == id }) else { return }
+        let cleaned = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        entry.familyNote = (cleaned?.isEmpty == true) ? nil : cleaned
+        try save(entry)
+    }
+
+    /// Toggles the favourite star for a saved game in the family album.
+    public func toggleFavourite(for id: UUID) throws {
+        guard var entry = games.first(where: { $0.id == id }) else { return }
+        entry.isFavourite = !(entry.isFavourite ?? false)
+        try save(entry)
     }
 }
 

@@ -5,7 +5,9 @@ public enum LANFeature {
     public static let chat = "chat"
     /// The app keeps the locked match rules and adds the increment. Came with 1.3.
     public static let rules = "rules"
-    static let all = [chat, rules]
+    /// Friendly voice-free emotes negotiated between 1.5+ peers. Older peers never receive them.
+    public static let emotes = "emotes"
+    static let all = [chat, rules, emotes]
 }
 
 /// One message of the match. It lives in memory only.

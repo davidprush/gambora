@@ -44,6 +44,8 @@ public enum LANMessage: Codable, Equatable, Sendable {
     /// Only for a peer whose hello lists the chat feature: an older app drops the connection on a message it does not know.
     case chat(id: UUID, text: String, sentAt: Double)
     case chatAck(id: UUID)
+    /// Only for a peer whose hello lists the emotes feature (1.5+).
+    case emote(id: UUID, kind: String, sentAt: Double)
 }
 
 /// Length-prefixed JSON frames.
@@ -279,7 +281,7 @@ public struct MatchEngine: Sendable {
         case .pong(let stamp): return ([], [.latency(max(0, now - stamp) * 1000)])
         case .bye: return ([], [.opponentLeft])
         // LANChatLog takes these. They never touch the game.
-        case .chat, .chatAck: return ([], [])
+        case .chat, .chatAck, .emote: return ([], [])
         }
     }
 

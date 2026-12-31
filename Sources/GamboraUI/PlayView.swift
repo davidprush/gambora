@@ -40,6 +40,23 @@ struct PlayView: View {
                 }
                 .overlay(alignment: .bottomTrailing) { if !hud.isOn { Floating { Legend().foregroundStyle(palette.text) }.padding(16) } }
                 .overlay(alignment: .top) { if !hud.isOn, model.isReconnecting { Floating { ReconnectNotice(model: model) }.padding(.top, 62) } }
+                .overlay(alignment: .bottom) {
+                    if !hud.isOn, model.opponent == .lan, model.lan.state == .connected, (model.lan.transport == .tailscaleDirect || (model.lan.emotes.peerSupportsEmotes && settings.values.showEmotes)) {
+                        PlayTogetherEmoteBar(model: model).padding(.bottom, 54).padding(.horizontal, 16)
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if let ev = model.latestEmote, ev.fromOpponent {
+                        HStack(spacing: 6) {
+                            Image(systemName: ev.emote.symbol)
+                            Text(ev.emote.label).font(.system(size: 13, weight: .semibold))
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(palette.card.opacity(0.92), in: Capsule())
+                        .overlay(Capsule().strokeBorder(palette.accent))
+                        .padding(.top, 58).padding(.trailing, 16)
+                    }
+                }
                 .overlay { HUDLayer(model: model, hud: hud, chat: model.chat, settings: settings, stage: geometry.size) }
                 .overlay { overlay(geometry.size) }
         }

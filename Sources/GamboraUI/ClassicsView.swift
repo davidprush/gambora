@@ -6,7 +6,7 @@ struct ShelfPicker: View {
     @ObservedObject var replay: ReplayModel
 
     var body: some View {
-        Choices(values: [(ReplayCollection.classics, "Classics (\(replay.classics.count))"), (.mine, "My Games (\(replay.games.count))")],
+        Choices(values: [(ReplayCollection.classics, "Classics (\(replay.classics.count))"), (.mine, "My Games (\(replay.games.count))"), (.familyAlbum, "Family (\(replay.familyGames.count))")],
                 selection: Binding(get: { replay.collection }, set: { replay.show($0) }), label: "Collection")
     }
 }

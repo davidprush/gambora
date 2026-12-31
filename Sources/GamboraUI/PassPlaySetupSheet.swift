@@ -58,6 +58,24 @@ public struct PassPlaySetupSheet: View {
                     profilePicker(title: "Black", selection: $blackID)
                 }
 
+                if let suggestion = HandicapAdvisor.suggest(recentGames: model.replay.games, whiteProfileID: whiteID, blackProfileID: blackID) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "scale.3d").foregroundStyle(palette.accent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Suggested balance: \(suggestion.summary)").font(.system(size: 12.5, weight: .semibold))
+                            Text(suggestion.reason).font(.system(size: 11)).foregroundStyle(palette.muted)
+                        }
+                        Spacer()
+                        Button("Apply") {
+                            oddsKind = suggestion.recommendedOdds.kind
+                            oddsGiver = suggestion.recommendedOdds.giver
+                        }.buttonStyle(.app(.primary))
+                    }
+                    .padding(10)
+                    .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(palette.accent))
+                }
+
                 // Odds
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {

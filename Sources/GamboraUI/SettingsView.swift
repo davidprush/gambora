@@ -124,6 +124,15 @@ private struct SettingsContent: View {
             Toggle("Game panel", isOn: $settings.values.showsHUD).toggleStyle(SwitchStyle())
             Toggle("Evaluation bar", isOn: $settings.values.showsEvaluation).toggleStyle(SwitchStyle())
             Toggle("Move list", isOn: $settings.values.showsMoves).toggleStyle(SwitchStyle())
+            Toggle("Voice-free emotes in remote matches", isOn: $settings.values.showEmotes).toggleStyle(SwitchStyle())
+            Toggle("Extended remote reconnect (180 s)", isOn: $settings.values.remoteReconnectExtended).toggleStyle(SwitchStyle())
+                .onChange(of: settings.values.remoteReconnectExtended) { _, extended in
+                    model.lan.remoteReconnectWindow = extended ? 180.0 : 90.0
+                }
+            Toggle("Kid-friendly mode (\(model.activeProfile.nickname))", isOn: Binding(
+                get: { model.activeProfile.isKidFriendly },
+                set: { model.profiles.setKidFriendly($0, for: model.activeProfile.id); model.objectWillChange.send() }
+            )).toggleStyle(SwitchStyle())
         }
     }
 

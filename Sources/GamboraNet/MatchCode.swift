@@ -1,4 +1,5 @@
 import CommonCrypto
+import CryptoKit
 import Foundation
 
 /// The short code that names a LAN match and keys its encryption, written GMB-XXXXXX.
@@ -80,6 +81,12 @@ public struct MatchSalt: Hashable, Sendable {
     }
 
     public var hex: String { data.map { String(format: "%02x", $0) }.joined() }
+
+    /// Deterministic per-match salt for direct address+code joins when no Bonjour TXT record is present.
+    public static func direct(for code: MatchCode) -> MatchSalt {
+        let digest = SHA256.hash(data: Data(("gambora-direct-v1:" + code.description).utf8))
+        return MatchSalt(data: Data(digest.prefix(length)))
+    }
 }
 
 public enum DeepLink {

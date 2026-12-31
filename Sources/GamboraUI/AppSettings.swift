@@ -48,6 +48,9 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var sparring = SparringConfig()
     public var passPlayAutoRotate = true
     public var hasSeenIntro = false
+    /// Added in 1.5.0: voice-free emotes during remote matches, and optional 180 s remote reconnect window (D4).
+    public var showEmotes = true
+    public var remoteReconnectExtended = false
 
     public init() {}
 
@@ -72,6 +75,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         // Settings saved while Sparring was enabled load as Classic while the feature is off.
         sparring = SparringFeature.effective(sparring)
         read(.passPlayAutoRotate, \.passPlayAutoRotate); read(.hasSeenIntro, \.hasSeenIntro)
+        read(.showEmotes, \.showEmotes); read(.remoteReconnectExtended, \.remoteReconnectExtended)
 
         if !c.contains(.audio), let old = try? decoder.container(keyedBy: OldKeys.self) { audio = Preferences.audio(from: old) }
     }
