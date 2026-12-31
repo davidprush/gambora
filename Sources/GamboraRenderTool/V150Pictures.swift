@@ -19,22 +19,22 @@ enum V150Pictures {
         let found = ChessAI(tableBits: 16).analyse(midGame.position, nodes: 80_000)!
 
         for (theme, suffix) in [(ThemeMode.dark, "dark"), (.light, "light")] {
-            // 1. Regression: 1.4.0 Play screen (Blue default)
+            // 1. Regression: 1.4.0 Play screen (Blue default, 8-move Ruy Lopez position synced to board)
             let play = try makeModel(theme: theme)
             play.stage(game: midGame, evaluation: (found.score, found.depth, nil), clocks: (522, 555))
-            try WindowPictures.window(RootView(model: play), "g150-real-regression-play-blue-\(suffix)", theme)
+            try WindowPictures.window(RootView(model: play), "g150b17-real-regression-play-blue-\(suffix)", theme)
 
             // 2. Regression: AI Opponent screen (Blue default, Sparring hidden)
             let ai = try makeModel(theme: theme)
             ai.tab = .ai
-            try WindowPictures.window(RootView(model: ai), "g150-real-regression-ai-blue-\(suffix)", theme)
+            try WindowPictures.window(RootView(model: ai), "g150b17-real-regression-ai-blue-\(suffix)", theme)
 
             // 3. Tailscale Connect screen
             let tsConnect = try makeModel(theme: theme)
             tsConnect.tab = .lan
             tsConnect.lanShowsTailscale = true
             tsConnect.lan.approvedPeers.approve(label: "Kid's Mac", address: "peer-mac.tailnet.ts.net", kind: .always)
-            try WindowPictures.window(RootView(model: tsConnect), "g150-real-tailscale-connect-blue-\(suffix)", theme)
+            try WindowPictures.window(RootView(model: tsConnect), "g150b17-real-tailscale-connect-blue-\(suffix)", theme)
 
             // 4. Tailscale Peer Approval screen
             let tsApprove = try makeModel(theme: theme)
@@ -42,9 +42,9 @@ enum V150Pictures {
             tsApprove.lanShowsTailscale = true
             tsApprove.lan.approvedPeers.approve(label: "Kid's Mac", address: "peer-mac.tailnet.ts.net", kind: .always)
             tsApprove.lan.stagePendingPeerForPreview(label: "Guest Mac", address: "host-two.tailnet.ts.net")
-            try WindowPictures.window(RootView(model: tsApprove), "g150-real-tailscale-approval-blue-\(suffix)", theme)
+            try WindowPictures.window(RootView(model: tsApprove), "g150b17-real-tailscale-approval-blue-\(suffix)", theme)
 
-            // 5. Family Album screen (Replay Studio -> Family)
+            // 5. Family Album screen (Replay Studio -> Family, jumped to move 8)
             let album = try makeModel(theme: theme)
             let p0 = album.profiles.db.profiles[0]
             let p1 = album.profiles.db.profiles[1]
@@ -63,21 +63,22 @@ enum V150Pictures {
             try album.replay.store?.save(famGame)
             album.replay.refresh()
             album.replay.show(.familyAlbum)
-            album.replay.open(famGame.id)
+            album.replay.open(famGame.id, ply: midGame.moves.count)
             album.tab = .replay
-            try WindowPictures.window(RootView(model: album), "g150-real-family-album-v2-blue-\(suffix)", theme)
+            try WindowPictures.window(RootView(model: album), "g150b17-real-family-album-blue-\(suffix)", theme)
 
-            // 6. Play Together with voice-free emotes
+            // 6. Play Together with voice-free emotes (Classic layout)
             let emotesModel = try makeModel(theme: theme)
             emotesModel.stage(game: midGame, evaluation: (found.score, found.depth, nil), clocks: (522, 555))
             emotesModel.stageRemoteEmotePreview(emote: .clap, latencyMs: 62)
-            try WindowPictures.window(RootView(model: emotesModel), "g150-real-emotes-blue-\(suffix)", theme)
+            try WindowPictures.window(RootView(model: emotesModel), "g150b17-real-emotes-blue-\(suffix)", theme)
 
-            // 7. Kid-friendly mode (Settings -> Appearance showing Blue default + Kid-friendly mode toggle)
-            let kid = try makeModel(theme: theme)
-            kid.profiles.setKidFriendly(true, for: kid.activeProfile.id)
-            kid.settingsSection = .appearance
-            try WindowPictures.window(SettingsView(model: kid), "g150-real-kid-mode-blue-\(suffix)", theme, size: CGSize(width: 720, height: 560))
+            // 7. Play Together with voice-free emotes (Fullscreen HUD layout)
+            let hudEmotes = try makeModel(theme: theme)
+            hudEmotes.stage(game: midGame, evaluation: (found.score, found.depth, nil), clocks: (522, 555))
+            hudEmotes.stageRemoteEmotePreview(emote: .wave, latencyMs: 54)
+            hudEmotes.hud.setOn(true)
+            try WindowPictures.window(RootView(model: hudEmotes), "g150b17-real-hud-emotes-blue-\(suffix)", theme)
         }
     }
 
@@ -89,8 +90,7 @@ enum V150Pictures {
         settings.values.accent = .blue
         settings.values.hasSeenIntro = true
         let store = try ArchiveStore(folder: dir.appending(path: "archive"))
-        let model = AppModel(settings: settings, archive: store, quiet: true)
-        return model
+        return AppModel(settings: settings, archive: store, quiet: true)
     }
 
     private static func makeMiddleGame() -> Game {

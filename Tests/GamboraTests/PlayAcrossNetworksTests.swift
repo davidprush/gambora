@@ -221,7 +221,82 @@ final class PlayAcrossNetworksTests: XCTestCase {
         XCTAssertNotNil(tracker.recordOutgoing(.smile, at: now.addingTimeInterval(LANEmoteTracker.window + 1)))
     }
 
-    // MARK: - Family album, Kid-friendly mode & Handicap advisor
+    // MARK: - Direct Tailscale join matching, fallback & failure states
+
+    @MainActor
+    func testDirectJoinIgnoresNonMatchingBonjourPeer() {
+        let session = LANSession()
+        session.approvedPeers = .inMemory()
+        session.requireRemoteApproval = false
+        session.stage(nearby: [("Other Mac", Side.white, MatchRules.standard)])
+        defer { session.leave() }
+
+        let target = RemoteEndpoint(host: "peer-mac.tailnet.ts.net", port: 54321)
+        XCTAssertNil(session.matchingNearbyPeer(for: target, peerLabel: "Kid's Mac"))
+
+        session.joinDirect(endpoint: target, code: MatchCode.random(), salt: nil, name: "Dad", peerLabel: "Kid's Mac")
+        XCTAssertEqual(session.transport, .tailscaleDirect)
+        if case .tailscaleName = session.routePlanner?.entries.first?.route {} else {
+            XCTFail("Expected .tailscaleName first route, got \(String(describing: session.routePlanner?.entries.first?.route))")
+        }
+        let hasBonjour = session.routePlanner?.entries.contains(where: {
+            if case .bonjour = $0.route { return true }
+            return false
+        }) ?? false
+        XCTAssertFalse(hasBonjour)
+    }
+
+    @MainActor
+    func testDirectJoinMissingPortEntersFailedState() {
+        let session = LANSession()
+        session.approvedPeers = .inMemory()
+        session.requireRemoteApproval = false
+        defer { session.leave() }
+
+        let missingPort = RemoteEndpoint(host: "peer-mac.tailnet.ts.net", port: nil)
+        session.joinDirect(endpoint: missingPort, code: MatchCode.random(), salt: nil, name: "Dad")
+        if case .failed(let msg) = session.state {
+            XCTAssertTrue(msg.lowercased().contains("port"))
+        } else {
+            XCTFail("Expected .failed state for missing port, got \(session.state)")
+        }
+    }
+
+    @MainActor
+    func testDirectJoinFallsBackFromMatchingBonjourToDirectAndFallbackIPThenFails() async throws {
+        let session = LANSession()
+        session.approvedPeers = .inMemory()
+        session.requireRemoteApproval = false
+        session.remoteJoinTimeoutOverride = 0.25
+        // Stage a matching Bonjour peer whose endpoint is unreachable so Bonjour times out and falls back
+        session.stage(nearby: [("peer-mac", Side.white, MatchRules.standard)])
+        defer { session.leave() }
+
+        let primary = RemoteEndpoint(host: "192.0.2.1", port: 54321)
+        let fallback = RemoteEndpoint(host: "192.0.2.2", port: 54321)
+        XCTAssertNotNil(session.matchingNearbyPeer(for: primary, peerLabel: "peer-mac"))
+
+        session.joinDirect(endpoint: primary, code: MatchCode.random(), salt: nil, name: "Dad", fallbackIP: fallback, peerLabel: "peer-mac")
+
+        try await waitUntil(timeout: 4.0) {
+            if case .failed = session.state { return true }
+            return false
+        }
+
+        if case .failed(let msg) = session.state {
+            XCTAssertTrue(msg.contains("192.0.2.1") || msg.lowercased().contains("could not reach"))
+        } else {
+            XCTFail("Expected .failed state after fallback exhaustion, got \(session.state)")
+        }
+        XCTAssertEqual(session.transport, .tailscaleDirect)
+        let failedCount = session.routePlanner?.entries.filter {
+            if case .failed = $0.status { return true }
+            return false
+        }.count ?? 0
+        XCTAssertGreaterThanOrEqual(failedCount, 2)
+    }
+
+    // MARK: - Family album, legacy profile migration & Handicap advisor
 
     @MainActor
     func testFamilyAlbumNotesFavouritesAndBackwardCompatDecode() throws {
@@ -255,16 +330,36 @@ final class PlayAcrossNetworksTests: XCTestCase {
         XCTAssertNil(decoded.isRemoteMatch)
     }
 
-    func testKidFriendlyModeAndHandicapAdvisor() throws {
+    func testLegacyKidFriendlyJSONMigratesAndDropsFieldOnSave() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "gambora-profile-mig-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appending(path: "profiles.json")
+
+        // Create a baseline file, inject legacy kidFriendly / isKidFriendly keys, reload, and re-save.
+        let initial = ProfileStore(fileURL: url)
+        try initial.selectActive(initial.db.profiles[0].id)
+        var obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        var arr = try XCTUnwrap(obj["profiles"] as? [[String: Any]])
+        arr[0]["kidFriendly"] = true
+        arr[0]["isKidFriendly"] = true
+        obj["profiles"] = arr
+        try JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted]).write(to: url)
+
+        let migrated = ProfileStore(fileURL: url)
+        XCTAssertEqual(migrated.db.profiles.count, initial.db.profiles.count)
+        try migrated.selectActive(migrated.db.profiles[0].id)
+        let savedText = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertFalse(savedText.contains("kidFriendly"))
+        XCTAssertFalse(savedText.contains("isKidFriendly"))
+    }
+
+    func testHandicapAdvisorSuggestions() throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: "gambora-profiles-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let profiles = ProfileStore(fileURL: dir.appending(path: "profiles.json"))
         let p0 = profiles.db.profiles[0]
-        XCTAssertFalse(p0.isKidFriendly)
-        profiles.setKidFriendly(true, for: p0.id)
-        XCTAssertTrue(profiles.db.profiles[0].isKidFriendly)
-        XCTAssertEqual(profiles.db.profiles[0].coachDefault, .guided)
 
         // HandicapAdvisor: <3 games -> nil
         let p1 = profiles.db.profiles[1]

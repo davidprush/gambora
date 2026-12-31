@@ -91,6 +91,8 @@ public final class LANSession {
     public var requireRemoteApproval = true
     /// Test hook: enforce peer approval even on 127.0.0.1 loopback connections.
     public var requireApprovalForLoopback = false
+    /// Test hook: overrides route timeouts (seconds) so fallback and failure tests finish quickly.
+    public var remoteJoinTimeoutOverride: TimeInterval? = nil
     /// Test/host hook: bind the listener strictly to 127.0.0.1.
     public var bindLoopbackOnly = false
     /// Negotiated voice-free emotes for the active match.
@@ -98,6 +100,7 @@ public final class LANSession {
     public var onEmote: ((LANEmoteEvent) -> Void)?
     private var pendingPeerConnection: NWConnection?
     private var pendingOutboundJoin: (() -> Void)?
+    private var pendingRouteFallback: (() -> Void)?
     private var activeDirectAddress: String?
     private var activePSKIdentity: String = "gambora"
     private var reconnectAttemptCount = 0
@@ -753,18 +756,31 @@ public final class LANSession {
         return RemoteInvite(endpoint: ep, code: code, salt: salt)
     }
 
-    /// Joins a match over a direct Tailscale (or loopback) address with ordered fallback: Bonjour first, then MagicDNS name, then 100.x IP.
+    /// Returns a nearby Bonjour match only when it matches the requested Tailscale host short name or explicit peer label.
+    public func matchingNearbyPeer(for endpoint: RemoteEndpoint, peerLabel: String?) -> NearbyMatch? {
+        guard !endpoint.isLoopback else { return nil }
+        let hostShort = endpoint.host.lowercased().split(separator: ".").first.map(String.init) ?? ""
+        let labelNorm = peerLabel?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        return nearby.first { match in
+            let matchNorm = match.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !labelNorm.isEmpty && matchNorm == labelNorm { return true }
+            if !hostShort.isEmpty && (matchNorm == hostShort || matchNorm == endpoint.host.lowercased()) { return true }
+            return false
+        }
+    }
+
+    /// Joins a match over a direct Tailscale (or loopback) address with ordered fallback: matching Bonjour first, then MagicDNS name, then 100.x IP.
     public func joinDirect(endpoint: RemoteEndpoint, code: MatchCode, salt: MatchSalt? = nil, name: String, fallbackIP: RemoteEndpoint? = nil, peerLabel: String? = nil) {
         leave()
         problem = nil
         refreshTailscaleAvailability()
 
-        let localMatch = nearby.first
+        let matchedLocal = matchingNearbyPeer(for: endpoint, peerLabel: peerLabel)
         let planner = RemoteRoutePlanner(
-            bonjourMatchName: localMatch?.name,
+            bonjourMatchName: matchedLocal?.name,
             remoteName: endpoint,
             fallbackIP: fallbackIP,
-            defaultPort: endpoint.port ?? 0
+            defaultPort: endpoint.port ?? fallbackIP?.port ?? 0
         )
         routePlanner = planner
 
@@ -772,32 +788,51 @@ public final class LANSession {
         if requireRemoteApproval, isRemote, !approvedPeers.isApproved(address: endpoint.host) {
             pendingPeerRequest = PendingPeerRequest(label: peerLabel ?? "Remote Mac", address: endpoint.host)
             pendingOutboundJoin = { [weak self] in
-                self?.startDirectJoin(endpoint: endpoint, code: code, salt: salt, name: name, fallbackIP: fallbackIP, planner: planner)
+                self?.startDirectJoin(endpoint: endpoint, code: code, salt: salt, name: name, fallbackIP: fallbackIP, matchedLocal: matchedLocal, planner: planner)
             }
             onChange?()
             return
         }
 
-        startDirectJoin(endpoint: endpoint, code: code, salt: salt, name: name, fallbackIP: fallbackIP, planner: planner)
+        startDirectJoin(endpoint: endpoint, code: code, salt: salt, name: name, fallbackIP: fallbackIP, matchedLocal: matchedLocal, planner: planner)
     }
 
-    private func startDirectJoin(endpoint: RemoteEndpoint, code: MatchCode, salt: MatchSalt?, name: String, fallbackIP: RemoteEndpoint?, planner: RemoteRoutePlanner) {
+    private func startDirectJoin(endpoint: RemoteEndpoint, code: MatchCode, salt: MatchSalt?, name: String, fallbackIP: RemoteEndpoint?, matchedLocal: NearbyMatch?, planner: RemoteRoutePlanner) {
         var activePlanner = planner
         activePlanner.begin()
         routePlanner = activePlanner
 
-        if let localMatch = nearby.first, let _ = localMatch.salt, !endpoint.isLoopback {
+        if let localMatch = matchedLocal, localMatch.salt != nil, !endpoint.isLoopback {
             transport = .localBonjour
             activePSKIdentity = "gambora"
             join(code: code, name: name, match: localMatch)
+            let bonjourGen = generation
+            let bonjourTimeout = remoteJoinTimeoutOverride ?? (activePlanner.current?.timeout ?? 4.0)
+            after(bonjourTimeout) { session in
+                guard session.generation == bonjourGen, session.state == .joining else { return }
+                var updated = session.routePlanner
+                updated?.recordFailure("Bonjour timed out")
+                session.routePlanner = updated
+                session.connectDirectTailscale(endpoint: endpoint, code: code, salt: salt, name: name, fallbackIP: fallbackIP)
+            }
             return
         }
 
+        connectDirectTailscale(endpoint: endpoint, code: code, salt: salt, name: name, fallbackIP: fallbackIP)
+    }
+
+    private func connectDirectTailscale(endpoint: RemoteEndpoint, code: MatchCode, salt: MatchSalt?, name: String, fallbackIP: RemoteEndpoint?) {
         guard let portNum = endpoint.port ?? fallbackIP?.port, let nwPort = NWEndpoint.Port(rawValue: portNum) else {
-            state = .failed("Enter a port with the remote address (for example peer-mac.tailnet.ts.net:54321).")
+            var updated = routePlanner
+            updated?.recordFailure("Missing port")
+            routePlanner = updated
+            fail("Enter a port with the remote address (for example peer-mac.tailnet.ts.net:54321).")
             return
         }
 
+        connection?.cancel()
+        connection = nil
+        generation &+= 1
         transport = .tailscaleDirect
         activeDirectAddress = endpoint.host
         self.code = code
@@ -817,19 +852,32 @@ public final class LANSession {
         let nwEndpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(endpoint.host), port: nwPort)
         joinedEndpoint = nwEndpoint
         let attemptGen = generation
-        let timeout = activePlanner.current?.timeout ?? 8.0
+        let timeout = remoteJoinTimeoutOverride ?? (routePlanner?.current?.timeout ?? 8.0)
         after(timeout) { session in
             guard session.generation == attemptGen, session.state == .joining else { return }
             if let fb = fallbackIP, fb.host != endpoint.host, let fbPort = fb.port ?? endpoint.port, let nwFbPort = NWEndpoint.Port(rawValue: fbPort) {
                 var updated = session.routePlanner
-                updated?.recordFailure("Timed out after \(Int(timeout)) s")
+                updated?.recordFailure("Timed out")
                 session.routePlanner = updated
+                session.connection?.cancel()
+                session.connection = nil
+                session.generation &+= 1
+                let fbGen = session.generation
                 let fbEndpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(fb.host), port: nwFbPort)
                 session.joinedEndpoint = fbEndpoint
+                session.activeDirectAddress = fb.host
+                let fbTimeout = session.remoteJoinTimeoutOverride ?? (session.routePlanner?.current?.timeout ?? 8.0)
+                session.after(fbTimeout) { s2 in
+                    guard s2.generation == fbGen, s2.state == .joining else { return }
+                    var u2 = s2.routePlanner
+                    u2?.recordFailure("Fallback timed out")
+                    s2.routePlanner = u2
+                    s2.fail("Could not reach \(endpoint.formatted) or fallback \(fb.formatted). Check the address, code, and that the host is open.")
+                }
                 session.connect(to: fbEndpoint, service: fbEndpoint)
             } else {
                 var updated = session.routePlanner
-                updated?.recordFailure("Timed out after \(Int(timeout)) s")
+                updated?.recordFailure("Timed out")
                 session.routePlanner = updated
                 session.fail(session.tailscaleAvailability == .available
                     ? "Could not reach \(endpoint.formatted). Check the address, code, and that the host is open."
@@ -849,6 +897,7 @@ public final class LANSession {
             attach(incoming)
         } else if let outbound = pendingOutboundJoin {
             pendingOutboundJoin = nil
+        pendingRouteFallback = nil
             outbound()
         }
         onChange?()
@@ -919,7 +968,17 @@ public final class LANSession {
     }
 
     private func fail(_ message: String) {
+        if let fallback = pendingRouteFallback {
+            pendingRouteFallback = nil
+            var updated = routePlanner
+            updated?.recordFailure(message)
+            routePlanner = updated
+            fallback()
+            return
+        }
+        let lastTransport = transport
         stopNetwork()
+        transport = lastTransport
         engine = nil
         code = nil
         salt = nil

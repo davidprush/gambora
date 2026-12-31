@@ -34,6 +34,14 @@ struct HUDLayer: View {
                 .zIndex(Double(depth))
                 .transition(.opacity.animation(.easeOut(duration: BoardController.glassSeconds)))
             }
+            if hud.isOn, model.opponent == .lan, model.lan.state == .connected,
+               (model.lan.transport == .tailscaleDirect || (model.lan.emotes.peerSupportsEmotes && settings.values.showEmotes)) {
+                PlayTogetherEmoteBar(model: model)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 64)
+                    .frame(width: stage.width, height: stage.height, alignment: .bottom)
+                    .zIndex(95)
+            }
             HUDDock(model: model, hud: hud, chat: chat, stage: stage).zIndex(100)
             if hud.list != nil || hud.appearance != nil {
                 // A click next to a popover closes it.

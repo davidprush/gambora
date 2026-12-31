@@ -8,6 +8,7 @@ struct TailscaleConnectPanel: View {
     @ObservedObject var model: AppModel
     @ObservedObject var settings: AppSettings
     @State private var addressInput = ""
+    @State private var fallbackIPInput = ""
     @State private var codeInput = ""
     @State private var peerLabelInput = ""
     @State private var validationError: String?
@@ -97,8 +98,19 @@ struct TailscaleConnectPanel: View {
                         .buttonStyle(.app(.primary))
                         .disabled(addressInput.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
+                TextField("Fallback 100.x IP (optional)", text: $fallbackIPInput)
+                    .textFieldStyle(.roundedBorder)
                 if let err = validationError {
                     Text(err).font(.system(size: 11.5)).foregroundStyle(.red)
+                }
+                if case .failed(let message) = lan.state {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                        Text(message).font(.system(size: 11.5)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                 }
             }
         }
@@ -179,7 +191,18 @@ struct TailscaleConnectPanel: View {
                 validationError = "Enter a valid match code (for example GMB-XXXXXX)."
                 return
             }
-            lan.joinDirect(endpoint: ep, code: parsedCode, salt: nil, name: settings.values.playerName, peerLabel: peerLabelInput.isEmpty ? nil : peerLabelInput)
+            var fallbackEP: RemoteEndpoint? = nil
+            let fbTrimmed = fallbackIPInput.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !fbTrimmed.isEmpty {
+                switch RemoteEndpoint.parse(fbTrimmed) {
+                case .failure(let fbErr):
+                    validationError = "Fallback IP: \(fbErr.message)"
+                    return
+                case .success(let parsedFB):
+                    fallbackEP = RemoteEndpoint(host: parsedFB.host, port: parsedFB.port ?? ep.port)
+                }
+            }
+            lan.joinDirect(endpoint: ep, code: parsedCode, salt: nil, name: settings.values.playerName, fallbackIP: fallbackEP, peerLabel: peerLabelInput.isEmpty ? nil : peerLabelInput)
         }
     }
 }

@@ -38,7 +38,7 @@ struct PlayView: View {
                         Floating { Text(PlayView.orbitHint).foregroundStyle(palette.secondary) }.padding(16)
                     }
                 }
-                .overlay(alignment: .bottomTrailing) { if !hud.isOn { Floating { Legend().foregroundStyle(palette.text) }.padding(16) } }
+                .overlay(alignment: .bottomTrailing) { if !hud.isOn { Floating { Legend().foregroundStyle(palette.text).fixedSize(horizontal: true, vertical: false) }.padding(.horizontal, 18).padding(.vertical, 16) } }
                 .overlay(alignment: .top) { if !hud.isOn, model.isReconnecting { Floating { ReconnectNotice(model: model) }.padding(.top, 62) } }
                 .overlay(alignment: .bottom) {
                     if !hud.isOn, model.opponent == .lan, model.lan.state == .connected, (model.lan.transport == .tailscaleDirect || (model.lan.emotes.peerSupportsEmotes && settings.values.showEmotes)) {
@@ -54,7 +54,7 @@ struct PlayView: View {
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(palette.card.opacity(0.92), in: Capsule())
                         .overlay(Capsule().strokeBorder(palette.accent))
-                        .padding(.top, 58).padding(.trailing, 16)
+                        .padding(.top, hud.isOn ? 18 : 58).padding(.trailing, hud.isOn ? 320 : 16)
                     }
                 }
                 .overlay { HUDLayer(model: model, hud: hud, chat: model.chat, settings: settings, stage: geometry.size) }

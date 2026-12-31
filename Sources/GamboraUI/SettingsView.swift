@@ -129,10 +129,6 @@ private struct SettingsContent: View {
                 .onChange(of: settings.values.remoteReconnectExtended) { _, extended in
                     model.lan.remoteReconnectWindow = extended ? 180.0 : 90.0
                 }
-            Toggle("Kid-friendly mode (\(model.activeProfile.nickname))", isOn: Binding(
-                get: { model.activeProfile.isKidFriendly },
-                set: { model.profiles.setKidFriendly($0, for: model.activeProfile.id); model.objectWillChange.send() }
-            )).toggleStyle(SwitchStyle())
         }
     }
 

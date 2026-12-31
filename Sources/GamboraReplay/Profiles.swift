@@ -59,19 +59,13 @@ public struct PlayerProfile: Codable, Identifiable, Equatable, Sendable {
     public var gamesReviewed: Int
     public var solvedPuzzleIDs: Set<String>
     public var achievements: Set<AchievementID>
-    /// Added in 1.5.0: optional per-profile kid-friendly presentation mode (never changes rules or engine strength).
-    public var kidFriendly: Bool?
-
-    public var isKidFriendly: Bool { kidFriendly ?? false }
-
     public init(
         id: UUID = UUID(),
         nickname: String,
         avatar: String,
         isLearner: Bool = false,
         coachDefault: CoachMode = .off,
-        sparringLevel: Int = 1000,
-        kidFriendly: Bool? = nil
+        sparringLevel: Int = 1000
     ) {
         self.id = id
         self.nickname = nickname
@@ -84,7 +78,6 @@ public struct PlayerProfile: Codable, Identifiable, Equatable, Sendable {
         gamesReviewed = 0
         solvedPuzzleIDs = []
         achievements = []
-        self.kidFriendly = kidFriendly
     }
 
     public var puzzlesSolved: Int { solvedPuzzleIDs.count }
@@ -352,14 +345,3 @@ public enum HandicapAdvisor {
     }
 }
 
-public extension ProfileStore {
-    /// Enables or disables per-profile kid-friendly presentation mode.
-    func setKidFriendly(_ enabled: Bool, for id: UUID) {
-        guard let idx = db.profiles.firstIndex(where: { $0.id == id }) else { return }
-        db.profiles[idx].kidFriendly = enabled
-        if enabled && db.profiles[idx].coachDefault == .off {
-            db.profiles[idx].coachDefault = .guided
-        }
-        try? persist()
-    }
-}

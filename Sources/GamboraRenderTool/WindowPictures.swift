@@ -295,12 +295,12 @@ enum WindowPictures {
         (start..<game.moves.count).first { game.moves[$0].captured != nil && game.moves[$0].piece.kind != .pawn } ?? start
     }
 
-    static func window<Content: View>(_ view: Content, _ name: String, _ theme: ThemeMode, size: CGSize = CGSize(width: 1440, height: 872)) throws {
+    static func window<Content: View>(_ view: Content, _ name: String, _ theme: ThemeMode, size: CGSize = CGSize(width: 1440, height: 800)) throws {
         let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -6000, y: 0), size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = name.contains("settings") ? "Settings" : "Gambora"
         window.appearance = NSAppearance(named: theme == .dark ? .darkAqua : .aqua)
         window.isReleasedWhenClosed = false
-        let hosting = NSHostingView(rootView: view.environment(\.stillBoard, true).frame(width: size.width, height: size.height))
+        let hosting = NSHostingView(rootView: view.environment(\.stillBoard, true).frame(maxWidth: .infinity, maxHeight: .infinity))
         hosting.sizingOptions = []
         window.contentView = hosting
         window.setContentSize(size)
