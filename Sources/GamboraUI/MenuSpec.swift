@@ -174,4 +174,7 @@ public enum GamboraMenuSpec {
         list.append(.init(title: "Settings…", oldMenu: "Settings", newPath: ["Gambora", "Settings…"], shortcut: settings))
         return list
     }()
+
+    /// The standard Help menu item that SwiftUI provides. It is new in build 19.
+    public static let helpItem = LegacyMenuCommand(title: "Gambora Help", oldMenu: "Help", newPath: ["Help", "Gambora Help"], shortcut: MenuShortcutSpec("?"))
 }

@@ -48,7 +48,7 @@ public struct GamboraCommands: Commands {
             Divider()
             Button("Copy Position (FEN)") { copy(model.game.position.fen) }
         }
-        CommandGroup(replacing: .help) {}
+        // Help keeps SwiftUI's standard Gambora Help item (⌘?).
         // Gambora: the standard Settings… (⌘,) opens the Settings window; the old Settings sections follow it.
         CommandGroup(before: .appSettings) {
             Menu("Settings Sections") { SettingsMenuItems(model: model) }

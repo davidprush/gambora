@@ -83,14 +83,31 @@ final class MenuConsolidationTests: XCTestCase {
         XCTAssertEqual(hud.compactMap { $0.shortcut?.description }, ["⌘⌥1", "⌘⌥2", "⌘⌥3", "⌘⌥4", "⌘⌥5", "⌘⌥6", "⌘⌥7", "⌘⌥8", "⌘⌥9"])
     }
 
+    func testHelpMenuContainsStandardGamboraHelp() throws {
+        let help = GamboraMenuSpec.helpItem
+        XCTAssertEqual(help.title, "Gambora Help")
+        XCTAssertEqual(help.newPath, ["Help", "Gambora Help"])
+        XCTAssertEqual(help.shortcut, MenuShortcutSpec("?"))
+        XCTAssertEqual(help.shortcut?.description, "⌘?")
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("Sources/GamboraUI/Commands.swift"), encoding: .utf8)
+        XCTAssertFalse(source.contains("CommandGroup(replacing: .help)"))
+    }
+
     func testNoDuplicateKeyEquivalents() {
         var seen: [String: String] = [:]
-        for command in GamboraMenuSpec.legacyCommands {
+        for command in GamboraMenuSpec.legacyCommands + [GamboraMenuSpec.helpItem] {
             guard let shortcut = command.shortcut else { continue }
             if let other = seen[shortcut.description] {
                 XCTFail("\(shortcut) is used by both \(other) and \(command.title)")
             }
             seen[shortcut.description] = command.title
+        }
+        for legacy in GamboraMenuSpec.legacyCommands {
+            guard let shortcut = legacy.shortcut else { continue }
+            let equivalent = (shortcut.key == "?" && shortcut.command && !shortcut.option)
+                || (shortcut.key == "/" && shortcut.command && shortcut.shift && !shortcut.option)
+            XCTAssertFalse(equivalent, "Help (⌘?) collides with \(legacy.title)")
         }
         // System items that stay: Settings ⌘,, Close ⌘W, Hide ⌘H, Quit ⌘Q, Minimize ⌘M, Cut/Copy/Paste/Select All.
         for system in ["⌘W", "⌘H", "⌘Q", "⌘M", "⌘X", "⌘C", "⌘V", "⌘A", "⌘Z"] {
