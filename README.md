@@ -1,28 +1,28 @@
 # Gambora
 
-> **Gambora is a native 3D chess game for Apple Silicon Macs, built with Swift, SwiftUI and Metal, with five AI levels, Learn & Play tools, a Replay Studio, eighteen classic games and encrypted LAN matches between two Macs.**
+> **Gambora is a native 3D chess game for Apple Silicon Macs, built with Swift, SwiftUI and Metal, with five AI levels, Learn & Play tools, a Replay Studio, eighteen classic games and encrypted matches between two Macs, on a local network or over Tailscale.**
 
 ![Version](https://img.shields.io/github/v/release/davidprush/gambora?label=version)
 ![Platform](https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-000000)
 ![Swift](https://img.shields.io/badge/Swift-6%20%7C%20SwiftUI-F05138)
 ![License](https://img.shields.io/github/license/davidprush/gambora)
 
-![Gambora 1.4.0 in play, Dark: the 3D board, evaluation, clocks and move list](docs/screenshots/gambora-1.4.0-play-dark.png)
+![Gambora 1.5.1 in play, Dark: the consolidated menu bar above the 3D board, evaluation and move list](docs/screenshots/gambora-1.5.1-play-dark.png)
 
 ## At a Glance
 
 | Field | Value |
 | --- | --- |
-| Current Release | `v1.4.0` (build `15`) |
+| Current Release | `v1.5.1` (build `19`) |
 | Platform | macOS 15+ (Apple Silicon / `arm64` only) |
 | Stack | Swift 6, SwiftUI, Metal (userland, no Python or sudo) with MLX for the Apex evaluator |
 | CLI Helper | None. `GamboraRenderTool` is a developer render tool, not installed with the app |
 | Local Data | `~/Library/Application Support/Gambora/` (saved games in `Archive/`, plus local profiles and personal puzzles) |
-| License | MIT (see [LICENSE](LICENSE) and [NOTICE](NOTICE)) |
+| License | MIT, plus inherited third-party licenses (see [LICENSE](LICENSE), [NOTICE](NOTICE) and [LICENSES](LICENSES)) |
 
 ## Why Gambora
 
-Gambora brings a chess board you can orbit in 3D together with a strong local opponent, learning tools, a study library and fair LAN play, without accounts, servers or a browser. It exists so two people can play on one local network, two people can share one Mac, or one person can study and play the AI, entirely on their own Macs. It is not an online chess service: there is no internet matchmaking, no rating server and no telemetry.
+Gambora brings a chess board you can orbit in 3D together with a strong local opponent, learning tools, a study library and fair LAN play, without a Gambora account or a browser. Two people can play on one local network, or across networks with Tailscale; two people can also share one Mac, or one person can study and play the AI. It is not an online chess service: there is no internet matchmaking, no rating server and no telemetry.
 
 ## Features
 
@@ -34,9 +34,14 @@ Gambora brings a chess board you can orbit in 3D together with a strong local op
 - **Pass & Play.** Two people share one Mac. The board can turn to face the player to move, and odds games can start one side without a pawn, a knight or a rook.
 - **Family profiles.** Up to four local profiles, with achievements and progress that stay on the Mac.
 - **Post-game review.** Replay Studio draws an evaluation graph you can click to jump to a move, with mark counts and turning points.
-- **New look.** The Explorer piece set and the Foreststone board, beside the earlier sets. Blue is the default accent; Gold is optional in Settings, Appearance.
+- **Piece sets and boards.** The Explorer piece set and the Foreststone board, beside the earlier sets. Blue is the default accent; Gold is optional in Settings, Appearance.
 - **Fullscreen board.** Press `F` and the board fills the window. Ten floating panels can be dragged, rolled up, minimized or hidden, each with its own opacity and blur.
 - **LAN matches.** Two Macs on one network, joined by a six-character code or an invite link. There are no accounts and no server.
+- **Play over Tailscale.** Connect to another Mac by its Tailscale name or address. Gambora tries the matching local Bonjour game first, then Tailscale, with an optional fallback address. You approve remote peers, for one match or permanently; the match code is still required.
+- **Family album.** Replay Studio collects games played together, including Pass & Play and remote matches. Star favourites and add short notes. The album is stored locally.
+- **Play Together emotes.** Send six voice-free emotes during a match: Wave, Smile, Clap, Good game, Star and Cheer. The emote bar is available in the classic layout and on the fullscreen board.
+- **Handicap suggestions.** After several Pass & Play games between two profiles, Gambora can suggest pawn, knight or rook odds, or easing existing odds. A suggestion changes the next game only if you choose Apply.
+- **Menu bar.** Seven menus: **Gambora | File | Edit | View | Game | Window | Help**. Settings… (`⌘,`) is in the Gambora menu, and Help contains Gambora Help (`⌘?`).
 - **Fair play.** The host sets the clock, hints, evaluation and takebacks before a LAN match opens. Then the rules are locked for both players until the game is over. Learning aids stay off during an active LAN match: the Learn tab is closed, and coach help follows the match rules.
 - **LAN chat.** Talk to the other player during a match. Messages stay between the two Macs and end with the match.
 - **Replay Studio.** Drag through any saved game, or branch off and play on from any move.
@@ -47,21 +52,23 @@ Gambora brings a chess board you can orbit in 3D together with a strong local op
 
 ## Screenshots
 
-| Play (Light) | Hint (Light) |
+| Play (Light) | Game menu (Light) |
 | --- | --- |
-| ![Play, Light](docs/screenshots/gambora-1.4.0-play-light.png) | ![A hint drawn on the board, Light](docs/screenshots/gambora-1.4.0-hint-light.png) |
-| **Learn puzzles (Dark)** | **AI opponent (Dark)** |
-| ![Learn tab with guided puzzles, Dark](docs/screenshots/gambora-1.4.0-learn-dark.png) | ![AI opponent, Dark](docs/screenshots/gambora-1.4.0-ai-dark.png) |
-| **Settings, Appearance (Light)** | |
-| ![Settings Appearance with the Blue accent, Light](docs/screenshots/gambora-1.4.0-settings-appearance-light.png) | |
+| ![Play with the consolidated menu bar, Light](docs/screenshots/gambora-1.5.1-play-light.png) | ![Game menu with AI, Multiplayer and Replay submenus, Light](docs/screenshots/gambora-1.5.1-game-menu-light.png) |
+| **Play over Tailscale (Light)** | **Family album (Dark)** |
+| ![Tailscale connection screen with a sample approved peer, Light](docs/screenshots/gambora-1.5.1-tailscale-connect-light.png) | ![Family album in Replay Studio, Dark](docs/screenshots/gambora-1.5.1-family-album-dark.png) |
+| **Fullscreen board with emotes (Dark)** | |
+| ![Fullscreen board with Play Together emotes, Dark](docs/screenshots/gambora-1.5.1-fullscreen-emotes-dark.png) | |
+
+These images are offscreen renders of the app with its menu bar drawn above the window.
 
 ## Requirements & Installation
 
-Requires macOS 15 or later on Apple Silicon.
+Requires macOS 15.0 or later on Apple Silicon (`arm64`).
 
 ### Download the DMG (Recommended)
 
-1. Download `Gambora-1.4.0.dmg` and its checksum from the [latest release](https://github.com/davidprush/gambora/releases/latest).
+1. Download `Gambora-1.5.1.dmg` and its checksum from the [latest release](https://github.com/davidprush/gambora/releases/latest).
 2. Verify the checksum, then open the DMG and drag Gambora to Applications.
 3. The app is signed ad hoc, not notarized. If macOS blocks the first launch, open System Settings, Privacy & Security, and choose Open Anyway.
 4. macOS asks for local network access the first time you use LAN Match.
@@ -76,14 +83,15 @@ swift test
 scripts/build_dmg.sh
 ```
 
-The script writes `dist/Gambora-1.4.0.dmg` and its `.sha256` file.
+The script writes `dist/Gambora-1.5.1.dmg` and its `.sha256` file.
 
 ## Quick Start & Usage
 
 1. Open Gambora. The **Play** tab starts a game against the built-in AI.
 2. Click a piece, then a highlighted square. Drag to orbit the board.
 3. Press **Hint** to see a suggested move drawn as an arc, or open **Learn** for guided puzzles.
-4. Open **LAN Match** to host a game for another Mac on the same network, or **Replay Studio** to step through a saved game.
+4. Open **LAN Match** to host a game for another Mac on the same network, or switch to **Tailscale** to play across networks. Open **Replay Studio** to step through a saved game or the family album.
+5. Use `⌘,` for Settings…, or **Help > Gambora Help** (`⌘?`).
 
 Expected result: the status line reads `White to move · Move 1` at the start of a new game, the move list fills as moves are played, and the running game is restored at the next launch.
 
@@ -110,14 +118,16 @@ Gambora is a modular SwiftPM package. Rules, search, networking, replay, audio a
 ├── Sources/
 │   ├── GamboraCore/       Bitboard rules, Zobrist hashing, FEN, PGN and odds
 │   ├── GamboraAI/         Search, evaluation, hints, coach and the MLX backend
-│   ├── GamboraNet/        Bonjour, TLS-PSK sessions, move sync, chat and invite links
-│   ├── GamboraReplay/     PGN and JSON archive, classics, timeline, profiles and puzzles
+│   ├── GamboraNet/        Bonjour, Tailscale routes, peer approval, TLS-PSK, chat and emotes
+│   ├── GamboraReplay/     Archive, family album, classics, profiles, handicaps and puzzles
 │   ├── GamboraAudio/      Sound synthesis, volumes and playback
 │   ├── GamboraRenderer/   Meshes, shaders, camera and picking
 │   ├── GamboraUI/         Windows, Learn, floating panels, menus and settings
+│   │   ├── Commands.swift     Menu bar commands
+│   │   └── MenuSpec.swift     Menu structure and keyboard shortcuts
 │   ├── GamboraApp/        Entry point
 │   └── GamboraRenderTool/ Developer tool that renders review pictures and the icon
-├── Tests/GamboraTests/    Unit tests (247: 246 pass, 1 opt-in skip), including replays of all 18 classics
+├── Tests/GamboraTests/    Unit tests (268: 267 pass, 1 opt-in skip), including replays of all 18 classics
 ├── docs/screenshots/      Screenshots used in this README
 └── scripts/build_dmg.sh   Builds, signs ad hoc and packs the DMG
 ```
@@ -184,6 +194,30 @@ The locks end with the game. They cover Gambora on both Macs, not other software
 
 Versions before 1.3 do not know the rules. A match with one still works, but Gambora says that the other Mac cannot lock its aids, and neither side gets an increment.
 
+### Menu bar
+
+| Menu | Contents |
+| --- | --- |
+| **Gambora** | About, Settings… (`⌘,`), Settings Sections, Services, Hide and Quit |
+| **File** | New Game… (`⌘N`), Replay Studio, Classics, My Games, Import PGN… (`⌘O`), Export PGN… (`⌘E`) and Close |
+| **Edit** | Undo Move (`⌘U`), Enter Move… (`⌘K`), Copy Position (FEN) and standard text editing |
+| **View** | Fullscreen board, HUD panels and layouts, board appearance, and the **Camera** submenu |
+| **Game** | Hint, Offer Draw, Resign…, and the **AI**, **Multiplayer** and **Replay** submenus |
+| **Window** | Standard macOS window controls |
+| **Help** | Gambora Help (`⌘?`, which is `⌘⇧/`) |
+
+### Play over Tailscale
+
+Install and connect Tailscale on both Macs; Gambora does not install or configure it. The host starts a match and can copy a plain-text remote invite containing the host address. The guest opens **LAN Match**, selects **Tailscale**, and enters the address and match code.
+
+Gambora first tries a nearby Bonjour game only if it matches the requested peer. If that route is unavailable or fails, it tries the Tailscale address, then the optional fallback address. If every route fails, the connection screen shows the error. Remote connections require peer approval (once or always), and approved peers can be removed from the same screen. The encrypted connection still uses the match code.
+
+### Family games
+
+Pass & Play games and remote family matches appear in **Replay Studio > Family**. Use the star to mark a favourite and add a note to remember a moment. The album, favourites and notes stay on the Mac.
+
+For Pass & Play between two local profiles, Gambora reviews up to the six most recent games once there are at least three. If one player is winning much more often, it suggests odds for the next game. Choosing **Apply** fills in the suggested odds; otherwise the selected settings stay as they are.
+
 ### LAN chat
 
 Chat uses the encrypted connection of the match and is never written to disk. A message can have 500 characters, and a player can send five in ten seconds. Up to 20 messages wait while the connection is down, and each one is shown once.
@@ -202,7 +236,7 @@ To find out whether macOS allows local network access, Gambora briefly announces
 
 ## Configuration
 
-- Game options (AI level, personality, pieces, board style, accent, sound and panel layout) are set in the app, in Settings and on the game panels.
+- Game options (AI level, personality, pieces, board style, accent, sound and panel layout) are set in the app, in Settings (**Gambora > Settings…**, `⌘,`) and on the game panels.
 - Blue is the default accent. Gold is an optional accent in Settings, Appearance.
 - `GAMBORA_EVAL_MODE=cpu` forces the CPU evaluator for Apex's move ordering.
 - Saved games live in `~/Library/Application Support/Gambora/Archive/`. Local profiles and personal puzzles are stored beside them.
@@ -214,9 +248,9 @@ Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for
 
 ## Roadmap & Acknowledgments
 
-- **History:** see [CHANGELOG.md](CHANGELOG.md) for 1.0.0 through 1.4.0 (LAN matches, floating HUD panels, locked match rules, and Learn & Play).
+- **History:** see [CHANGELOG.md](CHANGELOG.md) for 1.0.0 through 1.5.1 (LAN matches, floating HUD panels, locked match rules, Learn & Play, Play over Tailscale, and the consolidated menu bar).
 - **Acknowledgments:** the PeSTO piece-square tables, and third-party code including the components MLX carries, are listed in [NOTICE](NOTICE). Full license texts are in [LICENSES](LICENSES) and inside the app.
 
 ## License
 
-Licensed under the [MIT License](LICENSE).
+Gambora is licensed under the [MIT License](LICENSE). Third-party components, including MLX and the libraries it carries, remain under their own licenses; see [NOTICE](NOTICE) and the 24 license texts in [LICENSES](LICENSES).

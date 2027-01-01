@@ -17,7 +17,7 @@ git clone https://github.com/davidprush/gambora.git
 cd gambora
 swift build -c release -j 4
 swift test
-scripts/build_dmg.sh        # dist/Gambora-1.4.0.dmg and its .sha256
+scripts/build_dmg.sh        # dist/Gambora-1.5.1.dmg and its .sha256
 ```
 
 - Every pull request must build cleanly and pass the full test suite.

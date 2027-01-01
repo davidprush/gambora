@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.5.1 (2026-12-31)
+
+Builds 18 and 19. Consolidates the macOS menu bar.
+
+- The menu bar now has seven menus: Gambora, File, Edit, View, Game, Window and Help
+- Settings… (`⌘,`) moves to the Gambora app menu, alongside a Settings Sections submenu
+- File holds New Game… and the commands for opening, importing and exporting games and PGN
+- Edit holds Undo Move, Enter Move… and Copy Position (FEN)
+- View holds board appearance and a Camera submenu
+- Game holds AI, Multiplayer and Replay submenus; Replay adds Playback Speed
+- Every existing command keeps its keyboard shortcut
+- Help restores the standard Gambora Help item (`⌘?`)
+
+## 1.5.0 (2026-12-31)
+
+Builds 16 and 17. Play across networks and family features.
+
+- Play over Tailscale: Gambora tries a matching local Bonjour game first, then the Tailscale address and an optional fallback address, and shows an error if all routes fail
+- Remote peers require approval, once or always; approved peers are stored locally and still need the match code
+- Plain-text remote invites and connection quality during a match
+- Family album in Replay Studio, with favourites and local notes
+- Play Together emotes, voice-free, in both the classic layout and the fullscreen board
+- Handicap suggestions for Pass & Play between two profiles, applied only when accepted
+- Older saved profiles and games continue to load
+
 ## 1.4.0 (2026-12-29)
 
 Learn & Play Together. Settings and saved games from 1.0.0 through 1.3.0 keep working. Blue is the default accent.
